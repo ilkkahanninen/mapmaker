@@ -295,6 +295,61 @@ textarea {
   color: var(--accent);
 }
 
+.level-tabs {
+  position: absolute;
+  left: 10px;
+  bottom: 0;
+  right: 10px;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  pointer-events: none;
+  overflow-x: auto;
+}
+.level-tab {
+  pointer-events: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  border-radius: 7px 7px 0 0;
+  border-bottom: none;
+  padding: 5px 12px 6px;
+  background: rgba(250, 247, 241, 0.75);
+  color: var(--ui-muted);
+  white-space: nowrap;
+  box-shadow: 0 -1px 6px rgba(40, 25, 10, 0.08);
+}
+.level-tab:hover:not(:disabled) {
+  background: var(--ui-panel);
+}
+.level-tab.active {
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  border-color: var(--ui-border);
+  padding-bottom: 8px;
+}
+.level-tab .level-num {
+  font-family: var(--heading);
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+.level-tab .level-name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.level-tab .level-range {
+  font-family: 'Courier Prime', monospace;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+.level-tab.add {
+  font-size: 16px;
+  line-height: 1;
+  padding: 5px 11px 7px;
+}
+
 /* ---------- Inspector ---------- */
 
 .inspector {
@@ -475,6 +530,33 @@ textarea {
 .links .via {
   color: var(--ui-muted);
   font-style: italic;
+}
+.links li.level .arrow {
+  letter-spacing: -0.35em;
+  color: var(--accent);
+}
+.links .link-edit {
+  display: flex;
+  gap: 4px;
+  margin: 3px 0 4px 1.2em;
+}
+.links .link-edit input {
+  padding: 2px 6px !important;
+  font-size: 12px;
+}
+.links .link-edit button {
+  padding: 0 7px;
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+.level-link-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.level-link-picker .row {
+  display: flex;
+  gap: 4px;
 }
 
 /* The print view only exists while printing. */

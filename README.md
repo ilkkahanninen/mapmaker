@@ -19,19 +19,21 @@ npm run build    # type-check + production build into dist/
 | Corridor | C | Drag from one room to another. |
 | Pen | D | Freehand ink. |
 | Objects | S | Pick a symbol (doors, stairs, hatch, pit…) and click to place. |
-| Background | B | Drag the background image; scroll to scale it. Upload it in the Map panel. |
+| Background | B | Drag the current level's background image; scroll to scale it. Upload it in the Level panel. |
 
 - **Navigation:** two-finger scroll pans, pinch or ⌘/Ctrl+scroll zooms, space-drag or middle-drag pans. F fits the map, +/− zoom, G toggles snap-to-grid.
 - **Editing:** ⌘Z / ⇧⌘Z undo and redo, Delete removes the selection, ⌘D duplicates, arrow keys nudge (Shift for 10 px).
 - **Rooms are numbered by their order.** Deleting a room renumbers the rest. Change a room's number with the ↑/↓ buttons or the number field in its panel.
-- **Printing:** Print… (or ⌘P) produces the map page and then the key: each room's name, markdown description and links, e.g. `→ 4: Flooded Grotto (Crawlway)`. Each arrow shows the direction the corridor leaves the room. Choose A4 or Letter in the Map panel.
-- **Saving:** the map is autosaved in the browser (IndexedDB). Save and Open… export and import `.mapmaker.json` files, including the background image.
+- **Levels:** the tabs under the map switch levels (or press PageUp/PageDown), and **+** adds one. Each level has its own rooms, corridors, ink, objects and background image, plus a name and intro (in the Level panel, shown when nothing is selected). Numbering runs on across levels: if level 1 has rooms 1–20, level 2 starts at 21. Reordering levels with ↑/↓ in the Level panel renumbers them.
+- **Links between levels:** in a room's panel, *Link to another level* picks a room on another level and takes an optional label (e.g. "Chute"). Links show ↓↓ towards a lower level and ↑↑ towards a higher one, in the panel, as a blue badge on the map (editor only) and in the printed key. Click a link to jump to that room.
+- **Printing:** Print… (or ⌘P) prints each level as its map page followed by its key: each room's name, markdown description and links, e.g. `→ 4: Flooded Grotto (Crawlway)` or `↓↓ 21: Cellar (The Undercroft · Chute)`. Corridor arrows show the direction the corridor leaves the room. Choose A4 or Letter in the Map style section.
+- **Saving:** the map is autosaved in the browser (IndexedDB). Save and Open… export and import `.mapmaker.json` files, including the background images. Files from the first single-map version open as a one-level map.
 
 ## Code map
 
-- `src/model`: document types, geometry, room numbering and links (pure, unit-tested)
+- `src/model`: document types (a map holds levels plus links between levels), geometry, numbering and links, file migration (pure, unit-tested)
 - `src/store`: zustand store with undo history, document actions, persistence
 - `src/canvas`: SVG renderer shared by the editor and print (`MapLayers`), interactive canvas and tools (`MapCanvas`), selection handles
 - `src/stamps/library.tsx`: object symbols, to add more
-- `src/ui`: top bar, toolbar, tool options, inspector panels
+- `src/ui`: top bar, toolbar, tool options, level tabs, inspector panels
 - `src/print/PrintView.tsx`: print-only pages

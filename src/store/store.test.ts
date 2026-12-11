@@ -1,16 +1,28 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { roomNumber } from '../model/links';
 import { createEmptyDoc } from '../model/types';
-import { addCorridor, addRectRoom, deleteSelection, moveRoomOrder, updateRoom } from './actions';
-import { useStore } from './store';
+import {
+  addCorridor,
+  addLevel,
+  addLevelLink,
+  addRectRoom,
+  deleteLevel,
+  deleteSelection,
+  moveLevel,
+  moveRoomOrder,
+  removeLevelLink,
+  updateRoom,
+} from './actions';
+import { currentLevel, useStore } from './store';
 
 const st = () => useStore.getState();
+const level = () => currentLevel(st());
 
 beforeEach(() => {
-  useStore.setState({ doc: createEmptyDoc(), past: [], future: [], selection: null, lastKey: null });
+  st().replaceDoc(createEmptyDoc(), false);
 });
 
-describe('store', () => {
+describe('rooms', () => {
   it('numbers rooms automatically and renumbers after a delete', () => {
     const a = addRectRoom(0, 0, 50, 50);
     const b = addRectRoom(100, 0, 50, 50);
@@ -22,12 +34,14 @@ describe('store', () => {
     expect(roomNumber(st().doc, c)).toBe(2);
   });
 
-  it('reorders rooms', () => {
+  it('reorders rooms within their level', () => {
     const a = addRectRoom(0, 0, 50, 50);
     const b = addRectRoom(100, 0, 50, 50);
     moveRoomOrder(b, -1);
     expect(roomNumber(st().doc, b)).toBe(1);
     expect(roomNumber(st().doc, a)).toBe(2);
+    moveRoomOrder(b, -1); // already first
+    expect(roomNumber(st().doc, b)).toBe(1);
   });
 
   it('removes corridors with their room and restores both on undo', () => {
@@ -38,21 +52,23 @@ describe('store', () => {
     expect(addCorridor(a, a)).toBeNull(); // self-link
     st().select({ kind: 'room', id: a });
     deleteSelection();
-    expect(st().doc.corridors).toHaveLength(0);
+    expect(level().corridors).toHaveLength(0);
     st().undo();
-    expect(st().doc.rooms).toHaveLength(2);
-    expect(st().doc.corridors).toHaveLength(1);
+    expect(level().rooms).toHaveLength(2);
+    expect(level().corridors).toHaveLength(1);
     st().redo();
-    expect(st().doc.corridors).toHaveLength(0);
+    expect(level().corridors).toHaveLength(0);
   });
+});
 
+describe('history', () => {
   it('coalesces typing into one undo step', () => {
     const a = addRectRoom(0, 0, 50, 50);
     const before = st().past.length;
     for (const name of ['T', 'Th', 'The', 'The Pit']) updateRoom(a, { name }, `name:${a}`);
     expect(st().past.length).toBe(before + 1);
     st().undo();
-    expect(st().doc.rooms[0].name).toBe('');
+    expect(level().rooms[0].name).toBe('');
   });
 
   it('records a drag as one step: checkpoint, then changes without history', () => {
@@ -60,9 +76,9 @@ describe('store', () => {
     const before = st().past.length;
     st().checkpoint();
     for (let i = 1; i <= 5; i++) {
-      st().change(
-        (d) => {
-          const r = d.rooms[0];
+      st().changeLevel(
+        (l) => {
+          const r = l.rooms[0];
           if (r.shape === 'rect') r.x = i * 10;
         },
         { history: false },
@@ -70,7 +86,7 @@ describe('store', () => {
     }
     expect(st().past.length).toBe(before + 1);
     st().undo();
-    const r = st().doc.rooms.find((x) => x.id === a);
+    const r = level().rooms.find((x) => x.id === a);
     expect(r?.shape === 'rect' && r.x).toBe(0);
   });
 
@@ -79,5 +95,87 @@ describe('store', () => {
     expect(st().selection).toEqual({ kind: 'room', id: a });
     st().undo();
     expect(st().selection).toBeNull();
+  });
+});
+
+describe('levels', () => {
+  function twoLevels() {
+    const l1 = st().levelId;
+    const a = addRectRoom(0, 0, 50, 50);
+    const b = addRectRoom(100, 0, 50, 50);
+    const l2 = addLevel();
+    const c = addRectRoom(0, 0, 50, 50);
+    return { l1, l2, a, b, c };
+  }
+
+  it('adds a level, switches to it and numbers on from the level above', () => {
+    const { l1, l2, c } = twoLevels();
+    expect(l2).not.toBe(l1);
+    expect(st().levelId).toBe(l2);
+    expect(st().doc.levels[0].rooms).toHaveLength(2);
+    expect(level().rooms.map((r) => r.id)).toEqual([c]);
+    expect(roomNumber(st().doc, c)).toBe(3);
+  });
+
+  it('renumbers rooms when levels are reordered', () => {
+    const { l2, a, c } = twoLevels();
+    moveLevel(l2, -1);
+    expect(roomNumber(st().doc, c)).toBe(1);
+    expect(roomNumber(st().doc, a)).toBe(2);
+  });
+
+  it('links rooms on different levels only, once', () => {
+    const { a, b, c } = twoLevels();
+    expect(addLevelLink(a, b)).toBeNull(); // same level
+    const id = addLevelLink(a, c, ' Chute ');
+    expect(id).not.toBeNull();
+    expect(addLevelLink(c, a)).toBeNull(); // duplicate
+    expect(st().doc.levelLinks).toEqual([{ id, from: a, to: c, label: 'Chute' }]);
+    removeLevelLink(id!);
+    expect(st().doc.levelLinks).toEqual([]);
+  });
+
+  it('drops level links when a linked room is deleted', () => {
+    const { a, c } = twoLevels();
+    addLevelLink(a, c);
+    st().select({ kind: 'room', id: c });
+    deleteSelection();
+    expect(st().doc.levelLinks).toEqual([]);
+  });
+
+  it('deletes a level with its links, but never the last one', () => {
+    const { l1, l2, a, c } = twoLevels();
+    addLevelLink(a, c);
+    expect(deleteLevel(l2)).toBe(true);
+    expect(st().doc.levels.map((l) => l.id)).toEqual([l1]);
+    expect(st().doc.levelLinks).toEqual([]);
+    expect(st().levelId).toBe(l1);
+    expect(deleteLevel(l1)).toBe(false);
+    // Undo brings the level back and shows it.
+    st().undo();
+    expect(st().doc.levels).toHaveLength(2);
+    expect(st().levelId).toBe(l2);
+  });
+
+  it('undo switches to the level the change was made on', () => {
+    const { l1, a } = twoLevels();
+    // Back on level 1, edit a room, then go to level 2.
+    st().setLevel(l1);
+    updateRoom(a, { name: 'The Pit' });
+    st().setLevel(st().doc.levels[1].id);
+    st().undo();
+    expect(st().levelId).toBe(l1);
+    expect(level().rooms[0].name).toBe('');
+  });
+
+  it('remembers the view of each level', () => {
+    const { l1, l2 } = twoLevels();
+    st().setView({ x: 5, y: 6, zoom: 2 }); // on level 2
+    st().setLevel(l1);
+    st().setView({ x: 1, y: 2, zoom: 0.5 });
+    st().setLevel(l2);
+    expect(st().view).toEqual({ x: 5, y: 6, zoom: 2 });
+    st().setLevel(l1);
+    expect(st().view).toEqual({ x: 1, y: 2, zoom: 0.5 });
   });
 });

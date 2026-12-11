@@ -96,16 +96,33 @@ export interface Settings {
   numberSize: number;
 }
 
-export interface MapDoc {
-  version: 1;
-  title: string;
-  /** Markdown shown under the title on the printed map page. */
+/** One floor of the dungeon: its own map, background and rooms. */
+export interface Level {
+  id: string;
+  name: string;
+  /** Markdown shown under the level's title on its printed map page. */
   intro: string;
   rooms: Room[];
   corridors: Corridor[];
   scribbles: Scribble[];
   stamps: Stamp[];
   background: Background | null;
+}
+
+/** A hand-made connection between rooms on different levels (stairs, chutes, ladders…). */
+export interface LevelLink {
+  id: string;
+  from: string;
+  to: string;
+  label: string;
+}
+
+export interface MapDoc {
+  version: 2;
+  title: string;
+  /** Top to bottom. */
+  levels: Level[];
+  levelLinks: LevelLink[];
   settings: Settings;
 }
 
@@ -118,18 +135,27 @@ export const DEFAULT_SETTINGS: Settings = {
   numberSize: 18,
 };
 
-export function createEmptyDoc(): MapDoc {
+export const newId = (): string => crypto.randomUUID();
+
+export function createLevel(name = ''): Level {
   return {
-    version: 1,
-    title: 'Untitled Map',
+    id: newId(),
+    name,
     intro: '',
     rooms: [],
     corridors: [],
     scribbles: [],
     stamps: [],
     background: null,
-    settings: { ...DEFAULT_SETTINGS },
   };
 }
 
-export const newId = (): string => crypto.randomUUID();
+export function createEmptyDoc(): MapDoc {
+  return {
+    version: 2,
+    title: 'Untitled Map',
+    levels: [createLevel()],
+    levelLinks: [],
+    settings: { ...DEFAULT_SETTINGS },
+  };
+}

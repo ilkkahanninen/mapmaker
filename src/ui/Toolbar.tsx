@@ -1,6 +1,6 @@
 import { STAMP_KINDS } from '../model/types';
 import { STAMPS } from '../stamps/library';
-import { useStore, type Tool } from '../store/store';
+import { currentLevel, useStore, type Tool } from '../store/store';
 import { TOOL_ICONS } from './icons';
 
 const TOOLS: { tool: Tool; label: string; key: string }[] = [
@@ -82,13 +82,13 @@ export function ToolOptions() {
   const penColor = useStore((s) => s.penColor);
   const inkColor = useStore((s) => s.doc.settings.inkColor);
   const corridorWidth = useStore((s) => s.doc.settings.corridorWidth);
-  const bg = useStore((s) => s.doc.background);
+  const bg = useStore((s) => currentLevel(s).background);
   const change = useStore((s) => s.change);
 
   let hint = HINTS[tool];
   if (tool === 'background') {
-    if (!bg) hint = 'No background yet: upload an image in the Map panel on the right';
-    else if (bg.locked) hint = 'The background is locked: unlock it in the Map panel to move it';
+    if (!bg) hint = 'This level has no background yet: upload an image in the Level panel on the right';
+    else if (bg.locked) hint = 'The background is locked: unlock it in the Level panel to move it';
   }
 
   return (

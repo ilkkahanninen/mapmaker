@@ -1,5 +1,5 @@
 import polylabel from 'polylabel';
-import type { MapDoc, Pt, RectRoom, Room } from './types';
+import type { Level, Pt, RectRoom, Room } from './types';
 
 export interface BBox {
   minX: number;
@@ -114,9 +114,9 @@ export function polygonPath(pts: Pt[]): string {
   return pts.length ? `${polylinePath(pts)} Z` : '';
 }
 
-export function roomAt(doc: MapDoc, p: Pt): Room | undefined {
-  for (let i = doc.rooms.length - 1; i >= 0; i--) {
-    const r = doc.rooms[i];
+export function roomAt(level: Level, p: Pt): Room | undefined {
+  for (let i = level.rooms.length - 1; i >= 0; i--) {
+    const r = level.rooms[i];
     if (pointInPolygon(p, roomOutline(r))) return r;
   }
   return undefined;
@@ -148,18 +148,19 @@ export function resizeRect(o: RectRoom, dir: string, p: Pt, min = 8): RectRoom {
 /** Half-size of a stamp's box at scale 1. */
 export const STAMP_RADIUS = 16;
 
-export function docBounds(doc: MapDoc): BBox | null {
+export function levelBounds(level: Level): BBox | null {
   const pts: Pt[] = [];
-  for (const r of doc.rooms) pts.push(...roomOutline(r));
-  for (const c of doc.corridors) pts.push(...c.waypoints);
-  for (const s of doc.stamps) {
+  for (const r of level.rooms) pts.push(...roomOutline(r));
+  for (const c of level.corridors) pts.push(...c.waypoints);
+  for (const s of level.stamps) {
     const r = STAMP_RADIUS * s.scale;
     pts.push({ x: s.x - r, y: s.y - r }, { x: s.x + r, y: s.y + r });
   }
-  for (const s of doc.scribbles) {
+  for (const s of level.scribbles) {
     for (const [x, y] of s.points) pts.push({ x: x - s.size, y: y - s.size }, { x: x + s.size, y: y + s.size });
   }
-  const bg = doc.background;
+  // Each level has its own background image.
+  const bg = level.background;
   if (bg) {
     pts.push({ x: bg.x, y: bg.y }, { x: bg.x + bg.width * bg.scale, y: bg.y + bg.height * bg.scale });
   }

@@ -1,17 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
-import { roomLinks, roomNumber, roomTitle } from '../model/links';
-import { STAMP_KINDS, type Corridor, type MapDoc, type Room, type Scribble, type Stamp, type StampKind } from '../model/types';
+import { displayArrow, firstNumber, levelLabel, roomIndex, roomLinks, roomNumber, roomTitle } from '../model/links';
+import {
+  STAMP_KINDS,
+  type Corridor,
+  type Level,
+  type MapDoc,
+  type Room,
+  type Scribble,
+  type Stamp,
+  type StampKind,
+} from '../model/types';
 import { STAMPS } from '../stamps/library';
 import {
+  addLevelLink,
   convertToPolygon,
+  deleteLevel,
   deleteSelection,
+  goToRoom,
+  moveLevel,
   moveRoomOrder,
+  removeLevelLink,
   setBackground,
   setRoomNumber,
+  updateLevel,
+  updateLevelLink,
   updateRoom,
 } from '../store/actions';
 import { loadImageFile, pickFile } from '../store/persistence';
-import { useStore } from '../store/store';
+import { currentLevel, useStore } from '../store/store';
 import { Markdown } from './Markdown';
 
 function MarkdownField({
@@ -46,46 +62,134 @@ function MarkdownField({
   );
 }
 
+/**
+ * A room's links: corridors on its level (8-way arrows) and links to other levels (⇊ / ⇈).
+ * In the inspector (editable) the rooms are clickable and level links get a label field and a remove button.
+ */
 export function LinkList({
   doc,
   room,
-  onPick,
+  editable,
   hideEmpty,
 }: {
   doc: MapDoc;
   room: Room;
-  onPick?: (id: string) => void;
+  editable?: boolean;
   hideEmpty?: boolean;
 }) {
   const links = roomLinks(doc, room.id);
   if (!links.length) {
-    return hideEmpty ? null : <p className="muted small">No corridors. Use the Corridor tool (C) to connect rooms.</p>;
+    return hideEmpty ? null : (
+      <p className="muted small">No links yet. Connect rooms with the Corridor tool (C), or link a room on another level below.</p>
+    );
   }
   return (
     <ul className="links">
-      {links.map((l) => (
-        <li key={l.corridor.id}>
-          <span className="arrow">{l.arrow}</span>{' '}
-          {onPick ? (
-            <button className="link" onClick={() => onPick(l.room.id)}>
-              {roomTitle(doc, l.room)}
-            </button>
-          ) : (
-            <span className="ref">{roomTitle(doc, l.room)}</span>
-          )}
-          {l.corridor.label && <span className="via"> ({l.corridor.label})</span>}
-        </li>
-      ))}
+      {links.map((l) => {
+        const levelName = l.kind === 'level' ? levelLabel(doc, l.level) : '';
+        const via = [levelName, l.label].filter(Boolean).join(' · ');
+        return (
+          <li key={l.id} className={l.kind}>
+            <span className="arrow" title={l.kind === 'level' ? 'To another level' : undefined}>
+              {displayArrow(l.arrow)}
+            </span>{' '}
+            {editable ? (
+              <button className="link" onClick={() => goToRoom(l.room.id)}>
+                {roomTitle(doc, l.room)}
+              </button>
+            ) : (
+              <span className="ref">{roomTitle(doc, l.room)}</span>
+            )}
+            {editable && l.kind === 'level' ? (
+              <>
+                <span className="via"> ({levelName})</span>
+                <span className="link-edit">
+                  <input
+                    value={l.label}
+                    placeholder="Label, e.g. Chute"
+                    aria-label="Link label"
+                    onChange={(e) => updateLevelLink(l.id, e.target.value)}
+                  />
+                  <button className="icon" title="Remove this link" aria-label="Remove link" onClick={() => removeLevelLink(l.id)}>
+                    ✕
+                  </button>
+                </span>
+              </>
+            ) : (
+              via && <span className="via"> ({via})</span>
+            )}
+          </li>
+        );
+      })}
     </ul>
+  );
+}
+
+/** Pick a room on another level to link to (stairs, chutes, ladders…). */
+function LevelLinkPicker({ doc, room }: { doc: MapDoc; room: Room }) {
+  const [target, setTarget] = useState('');
+  const [label, setLabel] = useState('');
+  const own = roomIndex(doc).get(room.id)?.level.id;
+  const others = doc.levels.filter((l) => l.id !== own);
+  if (!others.length) {
+    return <p className="muted small">Add another level with the + tab under the map to link rooms between levels.</p>;
+  }
+  const linked = new Set(
+    roomLinks(doc, room.id)
+      .filter((l) => l.kind === 'level')
+      .map((l) => l.room.id),
+  );
+  const add = () => {
+    if (addLevelLink(room.id, target, label)) {
+      setTarget('');
+      setLabel('');
+    }
+  };
+  return (
+    <div className="level-link-picker">
+      <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Room on another level">
+        <option value="">Choose a room…</option>
+        {others.map((l) => {
+          const rooms = l.rooms.filter((r) => !linked.has(r.id));
+          return (
+            <optgroup key={l.id} label={levelLabel(doc, l)}>
+              {rooms.length ? (
+                rooms.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {roomTitle(doc, r)}
+                  </option>
+                ))
+              ) : (
+                <option disabled>No rooms to link</option>
+              )}
+            </optgroup>
+          );
+        })}
+      </select>
+      <div className="row">
+        <input
+          value={label}
+          placeholder="Label (optional), e.g. Chute"
+          aria-label="Link label"
+          onChange={(e) => setLabel(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && target && add()}
+        />
+        <button disabled={!target} onClick={add}>
+          Link
+        </button>
+      </div>
+    </div>
   );
 }
 
 function RoomPanel({ doc, room }: { doc: MapDoc; room: Room }) {
   const focusName = useStore((s) => s.focusName);
   const nameRef = useRef<HTMLInputElement>(null);
-  const n = roomNumber(doc, room.id);
-  const first = doc.settings.startNumber;
-  const last = first + doc.rooms.length - 1;
+  const info = roomIndex(doc).get(room.id);
+  const n = info?.number ?? 0;
+  // Rooms can be renumbered within their level; numbers run on across levels.
+  const first = info ? firstNumber(doc, info.level.id) : n;
+  const last = info ? first + info.level.rooms.length - 1 : n;
 
   useEffect(() => {
     if (focusName === room.id) {
@@ -137,7 +241,11 @@ function RoomPanel({ doc, room }: { doc: MapDoc; room: Room }) {
       </div>
       <div className="field">
         Links
-        <LinkList doc={doc} room={room} onPick={(id) => useStore.getState().select({ kind: 'room', id })} />
+        <LinkList doc={doc} room={room} editable />
+      </div>
+      <div className="field">
+        Link to another level
+        <LevelLinkPicker doc={doc} room={room} />
       </div>
       <div className="actions">
         {room.shape === 'rect' && (
@@ -154,13 +262,11 @@ function RoomPanel({ doc, room }: { doc: MapDoc; room: Room }) {
 }
 
 function CorridorPanel({ doc, corridor }: { doc: MapDoc; corridor: Corridor }) {
-  const change = useStore((s) => s.change);
-  const a = doc.rooms.find((r) => r.id === corridor.from);
-  const b = doc.rooms.find((r) => r.id === corridor.to);
+  const changeLevel = useStore((s) => s.changeLevel);
   const edit = (fn: (c: Corridor) => void, key?: string) =>
-    change(
-      (d) => {
-        const c = d.corridors.find((x) => x.id === corridor.id);
+    changeLevel(
+      (l) => {
+        const c = l.corridors.find((x) => x.id === corridor.id);
         if (c) fn(c);
       },
       { key },
@@ -169,7 +275,7 @@ function CorridorPanel({ doc, corridor }: { doc: MapDoc; corridor: Corridor }) {
     <>
       <div className="panel-head">
         <h2>
-          Corridor {a && roomNumber(doc, a.id)} ↔ {b && roomNumber(doc, b.id)}
+          Corridor {roomNumber(doc, corridor.from)} ↔ {roomNumber(doc, corridor.to)}
         </h2>
       </div>
       <label className="field">
@@ -205,11 +311,11 @@ function CorridorPanel({ doc, corridor }: { doc: MapDoc; corridor: Corridor }) {
 }
 
 function StampPanel({ stamp }: { stamp: Stamp }) {
-  const change = useStore((s) => s.change);
+  const changeLevel = useStore((s) => s.changeLevel);
   const edit = (fn: (s: Stamp) => void, key?: string) =>
-    change(
-      (d) => {
-        const s = d.stamps.find((x) => x.id === stamp.id);
+    changeLevel(
+      (l) => {
+        const s = l.stamps.find((x) => x.id === stamp.id);
         if (s) fn(s);
       },
       { key },
@@ -264,11 +370,11 @@ function StampPanel({ stamp }: { stamp: Stamp }) {
 }
 
 function ScribblePanel({ scribble }: { scribble: Scribble }) {
-  const change = useStore((s) => s.change);
+  const changeLevel = useStore((s) => s.changeLevel);
   const edit = (fn: (s: Scribble) => void, key?: string) =>
-    change(
-      (d) => {
-        const s = d.scribbles.find((x) => x.id === scribble.id);
+    changeLevel(
+      (l) => {
+        const s = l.scribbles.find((x) => x.id === scribble.id);
         if (s) fn(s);
       },
       { key },
@@ -302,9 +408,10 @@ function ScribblePanel({ scribble }: { scribble: Scribble }) {
   );
 }
 
-function BackgroundSection({ doc }: { doc: MapDoc }) {
-  const change = useStore((s) => s.change);
-  const bg = doc.background;
+/** The current level's own background image. */
+function BackgroundSection({ level }: { level: Level }) {
+  const change = useStore((s) => s.changeLevel);
+  const bg = level.background;
   const [error, setError] = useState<string | null>(null);
 
   const upload = async () => {
@@ -327,7 +434,9 @@ function BackgroundSection({ doc }: { doc: MapDoc }) {
       {!bg ? (
         <>
           <button onClick={upload}>Upload image…</button>
-          <p className="muted small">A painting or texture to lay the rooms over. It is printed with the map.</p>
+          <p className="muted small">
+            A painting or texture to lay this level's rooms over. Each level has its own, printed with its map.
+          </p>
         </>
       ) : (
         <>
@@ -394,41 +503,55 @@ function BackgroundSection({ doc }: { doc: MapDoc }) {
   );
 }
 
-function MapPanel({ doc }: { doc: MapDoc }) {
-  const change = useStore((s) => s.change);
-  const s = doc.settings;
+function LevelPanel({ doc, level }: { doc: MapDoc; level: Level }) {
+  const index = doc.levels.findIndex((l) => l.id === level.id);
+  const first = firstNumber(doc, level.id);
+  const remove = () => {
+    const rooms = level.rooms.length;
+    const what = rooms ? ` and its ${rooms} room${rooms === 1 ? '' : 's'}` : '';
+    if (confirm(`Delete ${levelLabel(doc, level)}${what}? You can undo this.`)) deleteLevel(level.id);
+  };
   return (
     <>
       <div className="panel-head">
-        <h2>Map</h2>
+        <span className="room-badge">L{index + 1}</span>
+        <h2>Level</h2>
+        <div className="spacer" />
+        <button title="Move this level up" disabled={index <= 0} onClick={() => moveLevel(level.id, -1)}>
+          ↑
+        </button>
+        <button title="Move this level down" disabled={index >= doc.levels.length - 1} onClick={() => moveLevel(level.id, 1)}>
+          ↓
+        </button>
       </div>
+      <label className="field">
+        Name
+        <input
+          value={level.name}
+          placeholder={`Level ${index + 1}`}
+          onChange={(e) => updateLevel(level.id, { name: e.target.value }, `lname:${level.id}`)}
+        />
+      </label>
       <div className="field">
         Introduction
         <MarkdownField
           rows={4}
-          value={doc.intro}
-          placeholder="Printed under the title on the map page."
-          onChange={(v) =>
-            change(
-              (d) => {
-                d.intro = v;
-              },
-              { key: 'intro' },
-            )
-          }
+          value={level.intro}
+          placeholder="Printed under the title on this level's map page."
+          onChange={(v) => updateLevel(level.id, { intro: v }, `lintro:${level.id}`)}
         />
       </div>
 
-      <BackgroundSection doc={doc} />
+      <BackgroundSection level={level} />
 
       <section className="section">
         <h3>Rooms</h3>
-        {doc.rooms.length ? (
+        {level.rooms.length ? (
           <ol className="room-list">
-            {doc.rooms.map((r, i) => (
+            {level.rooms.map((r, i) => (
               <li key={r.id}>
                 <button className="link" onClick={() => useStore.getState().select({ kind: 'room', id: r.id })}>
-                  <span className="room-num">{i + s.startNumber}</span> {r.name || <span className="muted">Unnamed</span>}
+                  <span className="room-num">{first + i}</span> {r.name || <span className="muted">Unnamed</span>}
                 </button>
               </li>
             ))}
@@ -438,11 +561,29 @@ function MapPanel({ doc }: { doc: MapDoc }) {
         )}
       </section>
 
+      {doc.levels.length > 1 && (
+        <div className="actions">
+          <button className="danger" onClick={remove}>
+            Delete level
+          </button>
+        </div>
+      )}
+
+      <MapSettings doc={doc} />
+    </>
+  );
+}
+
+function MapSettings({ doc }: { doc: MapDoc }) {
+  const change = useStore((s) => s.change);
+  const s = doc.settings;
+  return (
+    <>
       <section className="section">
-        <h3>Style</h3>
+        <h3>Map style</h3>
         <div className="grid2">
           <label className="field">
-            Numbering starts at
+            First room number
             <select
               value={s.startNumber}
               onChange={(e) =>
@@ -524,20 +665,21 @@ function MapPanel({ doc }: { doc: MapDoc }) {
 
 export function Inspector() {
   const doc = useStore((s) => s.doc);
+  const level = useStore(currentLevel);
   const sel = useStore((s) => s.selection);
 
-  let body = <MapPanel doc={doc} />;
+  let body = <LevelPanel key={level.id} doc={doc} level={level} />;
   if (sel?.kind === 'room') {
-    const room = doc.rooms.find((r) => r.id === sel.id);
+    const room = level.rooms.find((r) => r.id === sel.id);
     if (room) body = <RoomPanel key={room.id} doc={doc} room={room} />;
   } else if (sel?.kind === 'corridor') {
-    const c = doc.corridors.find((x) => x.id === sel.id);
+    const c = level.corridors.find((x) => x.id === sel.id);
     if (c) body = <CorridorPanel doc={doc} corridor={c} />;
   } else if (sel?.kind === 'stamp') {
-    const s = doc.stamps.find((x) => x.id === sel.id);
+    const s = level.stamps.find((x) => x.id === sel.id);
     if (s) body = <StampPanel stamp={s} />;
   } else if (sel?.kind === 'scribble') {
-    const s = doc.scribbles.find((x) => x.id === sel.id);
+    const s = level.scribbles.find((x) => x.id === sel.id);
     if (s) body = <ScribblePanel scribble={s} />;
   }
 
@@ -545,7 +687,7 @@ export function Inspector() {
     <aside className="inspector">
       {sel && (
         <button className="back link" onClick={() => useStore.getState().select(null)}>
-          ← Map settings
+          ← {levelLabel(doc, level)} settings
         </button>
       )}
       {body}

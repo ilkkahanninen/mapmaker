@@ -1,7 +1,7 @@
 import { memo, useId, useMemo } from 'react';
 import { labelPoint, polygonPath, polylinePath } from '../model/geometry';
 import { corridorPoints } from '../model/links';
-import type { MapDoc, Room, Scribble, Stamp } from '../model/types';
+import type { Level, Room, Scribble, Settings, Stamp } from '../model/types';
 import { STAMPS } from '../stamps/library';
 import { scribblePath } from './strokes';
 
@@ -37,21 +37,21 @@ const ScribbleShape = memo(function ScribbleShape({ scribble }: { scribble: Scri
 });
 
 /**
- * Renders a map document. Shared by the editor canvas and the print view.
+ * Renders one level of the map. Shared by the editor canvas and the print view.
  * Elements carry data-kind / data-id so the editor can tell what was clicked.
  */
-export function MapLayers({ doc }: { doc: MapDoc }) {
-  const { paperColor, inkColor, numberSize } = doc.settings;
+export function MapLayers({ level, settings, firstNumber }: { level: Level; settings: Settings; firstNumber: number }) {
+  const { paperColor, inkColor, numberSize } = settings;
   const corridors = useMemo(
     () =>
-      doc.corridors.flatMap((c) => {
-        const pts = corridorPoints(doc, c);
+      level.corridors.flatMap((c) => {
+        const pts = corridorPoints(level, c);
         return pts ? [{ c, d: polylinePath(pts) }] : [];
       }),
     // corridorPoints only reads rooms and corridors
-    [doc.corridors, doc.rooms],
+    [level.corridors, level.rooms],
   );
-  const bg = doc.background;
+  const bg = level.background;
   // Unique per instance: the print view renders a second copy while the editor's is hidden,
   // and a filter referenced from inside a display:none subtree makes Chrome skip the shapes.
   const filterId = `mm-paper-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -100,29 +100,29 @@ export function MapLayers({ doc }: { doc: MapDoc }) {
             data-id={c.id}
           />
         ))}
-        {doc.rooms.map((r) => (
+        {level.rooms.map((r) => (
           <RoomShape key={r.id} room={r} paper={paperColor} />
         ))}
       </g>
 
       <g>
-        {doc.stamps.map((s) => (
+        {level.stamps.map((s) => (
           <StampShape key={s.id} stamp={s} ink={inkColor} paper={paperColor} />
         ))}
       </g>
 
       <g>
-        {doc.scribbles.map((s) => (
+        {level.scribbles.map((s) => (
           <ScribbleShape key={s.id} scribble={s} />
         ))}
       </g>
 
       <g pointerEvents="none" fontFamily={NUMBER_FONT} fontSize={numberSize} fill="#26221f" textAnchor="middle">
-        {doc.rooms.map((r, i) => {
+        {level.rooms.map((r, i) => {
           const p = labelPoint(r);
           return (
             <text key={r.id} x={p.x} y={p.y} dominantBaseline="central">
-              {i + doc.settings.startNumber}
+              {firstNumber + i}
             </text>
           );
         })}

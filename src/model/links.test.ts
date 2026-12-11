@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { roomLinks, roomNumber, roomTitle } from './links';
-import { createEmptyDoc, type MapDoc, type RectRoom } from './types';
+import { firstNumber, levelLabel, levelLinkArrows, roomLinks, roomNumber, roomTitle } from './links';
+import { createEmptyDoc, createLevel, type MapDoc, type RectRoom } from './types';
 
 const room = (id: string, x: number, y: number, name = ''): RectRoom => ({
   id,
@@ -13,42 +13,79 @@ const room = (id: string, x: number, y: number, name = ''): RectRoom => ({
   description: '',
 });
 
+/**
+ * Level 1:  a  b      Level 2:  d  e
+ *           c
+ */
 function sample(): MapDoc {
   const doc = createEmptyDoc();
-  //   a  b
-  //   c
-  doc.rooms = [room('a', 0, 0, 'The Pit'), room('b', 200, 0, 'Alcove'), room('c', 0, 200)];
-  doc.corridors = [
+  const l1 = doc.levels[0];
+  l1.rooms = [room('a', 0, 0, 'The Pit'), room('b', 200, 0, 'Alcove'), room('c', 0, 200)];
+  l1.corridors = [
     { id: 'ab', from: 'a', to: 'b', width: 20, waypoints: [], label: 'Crawlway' },
     // Leaves c going right before turning up to a.
     { id: 'ca', from: 'c', to: 'a', width: 20, waypoints: [{ x: 120, y: 220 }, { x: 120, y: 20 }], label: '' },
   ];
+  const l2 = createLevel('The Undercroft');
+  l2.rooms = [room('d', 0, 0, 'Cellar'), room('e', 200, 0)];
+  doc.levels.push(l2);
+  doc.levelLinks = [{ id: 'ad', from: 'a', to: 'd', label: 'Chute' }];
   return doc;
 }
 
-describe('links', () => {
-  it('numbers rooms by position', () => {
+describe('numbering', () => {
+  it('runs on continuously across levels', () => {
     const doc = sample();
-    expect(roomNumber(doc, 'a')).toBe(1);
-    expect(roomNumber(doc, 'c')).toBe(3);
+    expect(['a', 'b', 'c', 'd', 'e'].map((id) => roomNumber(doc, id))).toEqual([1, 2, 3, 4, 5]);
+    expect(firstNumber(doc, doc.levels[1].id)).toBe(4);
+  });
+
+  it('respects the start number', () => {
+    const doc = sample();
     doc.settings.startNumber = 0;
     expect(roomNumber(doc, 'a')).toBe(0);
+    expect(roomNumber(doc, 'd')).toBe(3);
   });
 
-  it('titles rooms with or without a name', () => {
+  it('follows the level order', () => {
     const doc = sample();
-    expect(roomTitle(doc, doc.rooms[0])).toBe('1: The Pit');
-    expect(roomTitle(doc, doc.rooms[2])).toBe('3');
+    doc.levels.reverse();
+    expect(roomNumber(doc, 'd')).toBe(1);
+    expect(roomNumber(doc, 'a')).toBe(3);
   });
 
-  it('lists linked rooms in number order with arrows', () => {
+  it('titles rooms and levels', () => {
     const doc = sample();
-    const links = roomLinks(doc, 'a');
-    expect(links.map((l) => [l.number, l.arrow, l.corridor.label])).toEqual([
-      [2, '→', 'Crawlway'],
+    expect(roomTitle(doc, doc.levels[0].rooms[0])).toBe('1: The Pit');
+    expect(roomTitle(doc, doc.levels[0].rooms[2])).toBe('3');
+    expect(levelLabel(doc, doc.levels[0])).toBe('Level 1');
+    expect(levelLabel(doc, doc.levels[1])).toBe('The Undercroft');
+  });
+});
+
+describe('roomLinks', () => {
+  it('lists corridors and level links in number order with arrows', () => {
+    const links = roomLinks(sample(), 'a');
+    expect(links.map((l) => [l.kind, l.number, l.arrow, l.label])).toEqual([
+      ['corridor', 2, '→', 'Crawlway'],
       // The corridor to c leaves a toward its last bend point (to the right).
-      [3, '→', ''],
+      ['corridor', 3, '→', ''],
+      ['level', 4, '⇊', 'Chute'],
     ]);
+  });
+
+  it('points up from the lower level', () => {
+    const links = roomLinks(sample(), 'd');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({ kind: 'level', number: 1, arrow: '⇈', label: 'Chute' });
+    expect(links[0].level.name).toBe('');
+  });
+
+  it('flips the level arrows when levels are reordered', () => {
+    const doc = sample();
+    doc.levels.reverse();
+    expect(roomLinks(doc, 'a').find((l) => l.kind === 'level')?.arrow).toBe('⇈');
+    expect(roomLinks(doc, 'd')[0].arrow).toBe('⇊');
   });
 
   it('uses the first bend point for the from side', () => {
@@ -60,5 +97,15 @@ describe('links', () => {
 
   it('points straight at the other room when there are no bends', () => {
     expect(roomLinks(sample(), 'b')[0].arrow).toBe('←');
+  });
+
+  it('summarises level-link arrows for the editor badge', () => {
+    const doc = sample();
+    doc.levels.push(createLevel());
+    doc.levels[2].rooms = [room('f', 0, 0)];
+    doc.levelLinks.push({ id: 'df', from: 'd', to: 'f', label: '' });
+    expect(levelLinkArrows(doc, 'a')).toBe('⇊');
+    expect(levelLinkArrows(doc, 'd')).toBe('⇈⇊');
+    expect(levelLinkArrows(doc, 'b')).toBe('');
   });
 });

@@ -1,27 +1,26 @@
 import type { Draft } from 'immer';
-import { movedRoom } from '../model/geometry';
+import { labelPoint, movedRoom } from '../model/geometry';
+import { roomIndex } from '../model/links';
 import {
+  createLevel,
   newId,
   type Background,
   type Corridor,
+  type Level,
   type MapDoc,
   type Pt,
   type Room,
   type StampKind,
   type StrokePoint,
 } from '../model/types';
-import { useStore, type Selection } from './store';
+import { currentLevel, useStore, type Selection } from './store';
 
 const st = () => useStore.getState();
 
-function findRoom(d: Draft<MapDoc>, id: string) {
-  return d.rooms.find((r) => r.id === id);
-}
-
 export function addRectRoom(x: number, y: number, w: number, h: number): string {
   const id = newId();
-  st().change((d) => {
-    d.rooms.push({ id, shape: 'rect', x, y, w, h, name: '', description: '' });
+  st().changeLevel((l) => {
+    l.rooms.push({ id, shape: 'rect', x, y, w, h, name: '', description: '' });
   });
   st().select({ kind: 'room', id });
   useStore.setState({ focusName: id });
@@ -30,57 +29,63 @@ export function addRectRoom(x: number, y: number, w: number, h: number): string 
 
 export function addPolyRoom(points: Pt[]): string {
   const id = newId();
-  st().change((d) => {
-    d.rooms.push({ id, shape: 'polygon', points: points.map((p) => ({ ...p })), name: '', description: '' });
+  st().changeLevel((l) => {
+    l.rooms.push({ id, shape: 'polygon', points: points.map((p) => ({ ...p })), name: '', description: '' });
   });
   st().select({ kind: 'room', id });
   useStore.setState({ focusName: id });
   return id;
 }
 
-export function deleteRoom(d: Draft<MapDoc>, id: string) {
-  d.rooms = d.rooms.filter((r) => r.id !== id);
-  d.corridors = d.corridors.filter((c) => c.from !== id && c.to !== id);
+/** Remove a room with its corridors and links to other levels. */
+export function deleteRoomDraft(d: Draft<MapDoc>, id: string) {
+  for (const l of d.levels) {
+    l.rooms = l.rooms.filter((r) => r.id !== id);
+    l.corridors = l.corridors.filter((c) => c.from !== id && c.to !== id);
+  }
+  d.levelLinks = d.levelLinks.filter((x) => x.from !== id && x.to !== id);
 }
 
 export function deleteSelection() {
   const sel = st().selection;
   if (!sel) return;
   const { kind, id } = sel;
-  st().change((d) => {
-    if (kind === 'room') deleteRoom(d, id);
-    else if (kind === 'corridor') d.corridors = d.corridors.filter((c) => c.id !== id);
-    else if (kind === 'stamp') d.stamps = d.stamps.filter((s) => s.id !== id);
-    else d.scribbles = d.scribbles.filter((s) => s.id !== id);
+  st().changeLevel((l, d) => {
+    if (kind === 'room') deleteRoomDraft(d, id);
+    else if (kind === 'corridor') l.corridors = l.corridors.filter((c) => c.id !== id);
+    else if (kind === 'stamp') l.stamps = l.stamps.filter((s) => s.id !== id);
+    else l.scribbles = l.scribbles.filter((s) => s.id !== id);
   });
   st().select(null);
 }
 
-/** Move a room to the position that gives it number n. */
+/** Reorder a room within its level so it gets number n (clamped to the level's range). */
 export function setRoomNumber(id: string, n: number) {
+  const info = roomIndex(st().doc).get(id);
+  if (!info) return;
+  const first = info.number - info.level.rooms.findIndex((r) => r.id === id);
   st().change((d) => {
-    const from = d.rooms.findIndex((r) => r.id === id);
-    if (from < 0) return;
-    const to = Math.max(0, Math.min(d.rooms.length - 1, Math.round(n) - d.settings.startNumber));
-    if (to === from) return;
-    const [room] = d.rooms.splice(from, 1);
-    d.rooms.splice(to, 0, room);
+    const level = d.levels.find((l) => l.id === info.level.id);
+    if (!level) return;
+    const from = level.rooms.findIndex((r) => r.id === id);
+    const to = Math.max(0, Math.min(level.rooms.length - 1, Math.round(n) - first));
+    if (from < 0 || to === from) return;
+    const [room] = level.rooms.splice(from, 1);
+    level.rooms.splice(to, 0, room);
   });
 }
 
 export function moveRoomOrder(id: string, delta: number) {
-  const { doc } = st();
-  const i = doc.rooms.findIndex((r) => r.id === id);
-  if (i < 0) return;
-  setRoomNumber(id, i + delta + doc.settings.startNumber);
+  const info = roomIndex(st().doc).get(id);
+  if (info) setRoomNumber(id, info.number + delta);
 }
 
 export function convertToPolygon(id: string) {
-  st().change((d) => {
-    const i = d.rooms.findIndex((r) => r.id === id);
-    const r = d.rooms[i];
+  st().changeLevel((l) => {
+    const i = l.rooms.findIndex((r) => r.id === id);
+    const r = l.rooms[i];
     if (!r || r.shape !== 'rect') return;
-    d.rooms[i] = {
+    l.rooms[i] = {
       id: r.id,
       name: r.name,
       description: r.description,
@@ -95,26 +100,26 @@ export function convertToPolygon(id: string) {
   });
 }
 
-export function corridorExists(doc: MapDoc, a: string, b: string): boolean {
-  return doc.corridors.some((c) => (c.from === a && c.to === b) || (c.from === b && c.to === a));
+export function corridorExists(level: Level, a: string, b: string): boolean {
+  return level.corridors.some((c) => (c.from === a && c.to === b) || (c.from === b && c.to === a));
 }
 
 export function addCorridor(from: string, to: string): string | null {
-  const { doc } = st();
-  if (from === to || corridorExists(doc, from, to)) return null;
+  const s = st();
+  if (from === to || corridorExists(currentLevel(s), from, to)) return null;
   const id = newId();
-  const corridor: Corridor = { id, from, to, width: doc.settings.corridorWidth, waypoints: [], label: '' };
-  st().change((d) => {
-    d.corridors.push(corridor);
+  const corridor: Corridor = { id, from, to, width: s.doc.settings.corridorWidth, waypoints: [], label: '' };
+  s.changeLevel((l) => {
+    l.corridors.push(corridor);
   });
-  st().select({ kind: 'corridor', id });
+  s.select({ kind: 'corridor', id });
   return id;
 }
 
 export function addStamp(kind: StampKind, p: Pt): string {
   const id = newId();
-  st().change((d) => {
-    d.stamps.push({ id, kind, x: p.x, y: p.y, rotation: 0, scale: 1 });
+  st().changeLevel((l) => {
+    l.stamps.push({ id, kind, x: p.x, y: p.y, rotation: 0, scale: 1 });
   });
   st().select({ kind: 'stamp', id });
   return id;
@@ -122,27 +127,27 @@ export function addStamp(kind: StampKind, p: Pt): string {
 
 export function addScribble(points: StrokePoint[], size: number, color: string): string {
   const id = newId();
-  st().change((d) => {
-    d.scribbles.push({ id, points, size, color });
+  st().changeLevel((l) => {
+    l.scribbles.push({ id, points, size, color });
   });
   return id;
 }
 
-function translateDraft(d: Draft<MapDoc>, sel: NonNullable<Selection>, dx: number, dy: number) {
+function translateDraft(l: Draft<Level>, sel: NonNullable<Selection>, dx: number, dy: number) {
   if (sel.kind === 'room') {
-    const i = d.rooms.findIndex((r) => r.id === sel.id);
-    if (i >= 0) d.rooms[i] = movedRoom(d.rooms[i] as Room, dx, dy);
+    const i = l.rooms.findIndex((r) => r.id === sel.id);
+    if (i >= 0) l.rooms[i] = movedRoom(l.rooms[i] as Room, dx, dy);
   } else if (sel.kind === 'stamp') {
-    const s = d.stamps.find((x) => x.id === sel.id);
+    const s = l.stamps.find((x) => x.id === sel.id);
     if (s) {
       s.x += dx;
       s.y += dy;
     }
   } else if (sel.kind === 'scribble') {
-    const s = d.scribbles.find((x) => x.id === sel.id);
+    const s = l.scribbles.find((x) => x.id === sel.id);
     if (s) s.points = s.points.map(([x, y, p]) => [x + dx, y + dy, p]);
   } else {
-    const c = d.corridors.find((x) => x.id === sel.id);
+    const c = l.corridors.find((x) => x.id === sel.id);
     if (c) c.waypoints = c.waypoints.map((p) => ({ x: p.x + dx, y: p.y + dy }));
   }
 }
@@ -150,45 +155,149 @@ function translateDraft(d: Draft<MapDoc>, sel: NonNullable<Selection>, dx: numbe
 export function nudgeSelection(dx: number, dy: number) {
   const sel = st().selection;
   if (!sel) return;
-  st().change((d) => translateDraft(d, sel, dx, dy), { key: `nudge:${sel.id}` });
+  st().changeLevel((l) => translateDraft(l, sel, dx, dy), { key: `nudge:${sel.id}` });
 }
 
 export function duplicateSelection() {
-  const { selection: sel, doc } = st();
+  const s = st();
+  const sel = s.selection;
   if (!sel) return;
+  const level = currentLevel(s);
   const id = newId();
   const OFFSET = 20;
   if (sel.kind === 'room') {
-    const r = doc.rooms.find((x) => x.id === sel.id);
+    const r = level.rooms.find((x) => x.id === sel.id);
     if (!r) return;
-    st().change((d) => {
-      d.rooms.push({ ...movedRoom(r, OFFSET, OFFSET), id });
+    s.changeLevel((l) => {
+      l.rooms.push({ ...movedRoom(r, OFFSET, OFFSET), id });
     });
   } else if (sel.kind === 'stamp') {
-    const s = doc.stamps.find((x) => x.id === sel.id);
-    if (!s) return;
-    st().change((d) => {
-      d.stamps.push({ ...s, id, x: s.x + OFFSET, y: s.y + OFFSET });
+    const t = level.stamps.find((x) => x.id === sel.id);
+    if (!t) return;
+    s.changeLevel((l) => {
+      l.stamps.push({ ...t, id, x: t.x + OFFSET, y: t.y + OFFSET });
     });
   } else if (sel.kind === 'scribble') {
-    const s = doc.scribbles.find((x) => x.id === sel.id);
-    if (!s) return;
-    st().change((d) => {
-      d.scribbles.push({ ...s, id, points: s.points.map(([x, y, p]) => [x + OFFSET, y + OFFSET, p]) });
+    const t = level.scribbles.find((x) => x.id === sel.id);
+    if (!t) return;
+    s.changeLevel((l) => {
+      l.scribbles.push({ ...t, id, points: t.points.map(([x, y, p]) => [x + OFFSET, y + OFFSET, p]) });
     });
   } else return;
-  st().select({ kind: sel.kind, id });
+  s.select({ kind: sel.kind, id });
 }
 
 export function updateRoom(id: string, patch: Partial<Pick<Room, 'name' | 'description'>>, key?: string) {
-  st().change((d) => {
-    const r = findRoom(d, id);
-    if (r) Object.assign(r, patch);
-  }, { key });
+  st().change(
+    (d) => {
+      for (const l of d.levels) {
+        const r = l.rooms.find((x) => x.id === id);
+        if (r) Object.assign(r, patch);
+      }
+    },
+    { key },
+  );
 }
 
+/** Set the current level's background image. */
 export function setBackground(bg: Background | null) {
-  st().change((d) => {
-    d.background = bg;
+  st().changeLevel((l) => {
+    l.background = bg;
   });
+}
+
+// ---------- Levels ----------
+
+export function addLevel(): string {
+  const level = createLevel();
+  st().change((d) => {
+    d.levels.push(level);
+  });
+  st().setLevel(level.id);
+  return level.id;
+}
+
+/** Delete a level with its rooms and their links to other levels. The last level can't be deleted. */
+export function deleteLevel(id: string): boolean {
+  const s = st();
+  if (s.doc.levels.length <= 1) return false;
+  const index = s.doc.levels.findIndex((l) => l.id === id);
+  if (index < 0) return false;
+  const gone = new Set(s.doc.levels[index].rooms.map((r) => r.id));
+  if (s.levelId === id) s.setLevel(s.doc.levels[index === 0 ? 1 : index - 1].id);
+  st().change((d) => {
+    d.levels = d.levels.filter((l) => l.id !== id);
+    d.levelLinks = d.levelLinks.filter((x) => !gone.has(x.from) && !gone.has(x.to));
+  });
+  return true;
+}
+
+/** Move a level up (-1) or down (+1); room numbers follow the new order. */
+export function moveLevel(id: string, delta: number) {
+  st().change((d) => {
+    const from = d.levels.findIndex((l) => l.id === id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= d.levels.length) return;
+    const [level] = d.levels.splice(from, 1);
+    d.levels.splice(to, 0, level);
+  });
+}
+
+export function updateLevel(id: string, patch: Partial<Pick<Level, 'name' | 'intro'>>, key?: string) {
+  st().change(
+    (d) => {
+      const l = d.levels.find((x) => x.id === id);
+      if (l) Object.assign(l, patch);
+    },
+    { key },
+  );
+}
+
+// ---------- Links between levels ----------
+
+export function levelLinkExists(doc: MapDoc, a: string, b: string): boolean {
+  return doc.levelLinks.some((x) => (x.from === a && x.to === b) || (x.from === b && x.to === a));
+}
+
+/** Link two rooms on different levels. Returns null for duplicates and same-level pairs. */
+export function addLevelLink(from: string, to: string, label = ''): string | null {
+  const { doc } = st();
+  const index = roomIndex(doc);
+  const a = index.get(from);
+  const b = index.get(to);
+  if (!a || !b || a.level.id === b.level.id || levelLinkExists(doc, from, to)) return null;
+  const id = newId();
+  st().change((d) => {
+    d.levelLinks.push({ id, from, to, label: label.trim() });
+  });
+  return id;
+}
+
+export function updateLevelLink(id: string, label: string) {
+  st().change(
+    (d) => {
+      const x = d.levelLinks.find((l) => l.id === id);
+      if (x) x.label = label;
+    },
+    { key: `llabel:${id}` },
+  );
+}
+
+export function removeLevelLink(id: string) {
+  st().change((d) => {
+    d.levelLinks = d.levelLinks.filter((l) => l.id !== id);
+  });
+}
+
+/** Show a room: switch to its level, select it and centre it in the view. */
+export function goToRoom(roomId: string) {
+  const info = roomIndex(st().doc).get(roomId);
+  if (!info) return;
+  st().setLevel(info.level.id);
+  st().select({ kind: 'room', id: roomId });
+  const canvas = document.querySelector('.map-canvas');
+  if (!canvas) return;
+  const { view } = st();
+  const p = labelPoint(info.room);
+  st().setView({ ...view, x: canvas.clientWidth / 2 - p.x * view.zoom, y: canvas.clientHeight / 2 - p.y * view.zoom });
 }

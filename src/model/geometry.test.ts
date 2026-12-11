@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { direction8, docBounds, labelPoint, pointInPolygon, resizeRect, roomOutline } from './geometry';
-import { createEmptyDoc, type PolyRoom, type RectRoom } from './types';
+import { direction8, labelPoint, levelBounds, pointInPolygon, resizeRect, roomOutline } from './geometry';
+import { createLevel, type PolyRoom, type RectRoom } from './types';
 
 const rect: RectRoom = { id: 'a', shape: 'rect', x: 10, y: 20, w: 100, h: 50, name: '', description: '' };
 // An L shape whose centroid lies outside the polygon.
@@ -60,11 +60,13 @@ describe('geometry', () => {
     expect(resizeRect(rect, 'w', { x: 200, y: 0 })).toMatchObject({ x: 110, w: 90, y: 20, h: 50 });
   });
 
-  it('bounds all content', () => {
-    const doc = createEmptyDoc();
-    expect(docBounds(doc)).toBeNull();
-    doc.rooms.push(rect);
-    doc.stamps.push({ id: 's', kind: 'door', x: 300, y: 300, rotation: 0, scale: 1 });
-    expect(docBounds(doc)).toEqual({ minX: 10, minY: 20, maxX: 316, maxY: 316 });
+  it('bounds all content on a level, including its background', () => {
+    const level = createLevel();
+    expect(levelBounds(level)).toBeNull();
+    level.rooms.push(rect);
+    level.stamps.push({ id: 's', kind: 'door', x: 300, y: 300, rotation: 0, scale: 1 });
+    expect(levelBounds(level)).toEqual({ minX: 10, minY: 20, maxX: 316, maxY: 316 });
+    level.background = { dataUrl: '', width: 1000, height: 500, x: -100, y: -50, scale: 0.5, opacity: 1, locked: false };
+    expect(levelBounds(level)).toEqual({ minX: -100, minY: -50, maxX: 400, maxY: 316 });
   });
 });

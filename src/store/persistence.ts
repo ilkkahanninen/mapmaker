@@ -1,28 +1,10 @@
 import { get, set } from 'idb-keyval';
-import { DEFAULT_SETTINGS, STAMP_KINDS, type MapDoc } from '../model/types';
+import { normalizeDoc } from '../model/migrate';
+import type { MapDoc } from '../model/types';
 import { useStore } from './store';
 
 const KEY = 'mapmaker:doc';
 const MAX_IMAGE_EDGE = 3000;
-
-/** Validate a parsed document and fill in anything missing. Throws on garbage. */
-export function normalizeDoc(raw: unknown): MapDoc {
-  if (!raw || typeof raw !== 'object') throw new Error('Not a map file.');
-  const d = raw as Partial<MapDoc>;
-  if (d.version !== 1) throw new Error('Unsupported map file version.');
-  const arr = <T,>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : []);
-  return {
-    version: 1,
-    title: typeof d.title === 'string' ? d.title : 'Untitled Map',
-    intro: typeof d.intro === 'string' ? d.intro : '',
-    rooms: arr(d.rooms),
-    corridors: arr(d.corridors),
-    scribbles: arr(d.scribbles),
-    stamps: arr(d.stamps).filter((s) => (STAMP_KINDS as readonly string[]).includes(s.kind)),
-    background: d.background ?? null,
-    settings: { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) },
-  };
-}
 
 export async function restore() {
   try {

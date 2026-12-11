@@ -27,6 +27,16 @@
     text-align: center;
     margin-bottom: 6mm;
   }
+  .print-level + .print-level {
+    break-before: page;
+  }
+  .print-header .kicker {
+    font-family: 'Fraunces Variable', Georgia, serif;
+    font-style: italic;
+    font-weight: 600;
+    font-size: 10pt;
+    margin-bottom: 1.5mm;
+  }
   .print-header h1 {
     font-family: 'Fraunces Variable', Georgia, serif;
     font-weight: 700;
@@ -96,6 +106,9 @@
     display: inline-block;
     width: 4.5mm;
     font-family: system-ui, sans-serif;
+  }
+  .key-entry .links li.level .arrow {
+    letter-spacing: -0.35em;
   }
   .key-entry .links .ref {
     text-decoration: underline;

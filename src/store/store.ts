@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 import { produce, type Draft } from 'immer';
-import { createEmptyDoc, type MapDoc, type StampKind } from '../model/types';
+import { createEmptyDoc, type Level, type MapDoc, type StampKind } from '../model/types';
 
 export type Tool = 'select' | 'rect' | 'polygon' | 'corridor' | 'pen' | 'stamp' | 'background';
 export type SelKind = 'room' | 'corridor' | 'stamp' | 'scribble';
+/** Always refers to something on the current level. */
 export type Selection = { kind: SelKind; id: string } | null;
 
 /** screen = world * zoom + (x, y) */
@@ -30,6 +31,10 @@ export interface State {
   lastKey: string | null;
   lastTime: number;
 
+  /** The level being edited. */
+  levelId: string;
+  /** Pan/zoom remembered for each level visited (UI state, not undoable). */
+  levelViews: Record<string, View>;
   selection: Selection;
   tool: Tool;
   stampKind: StampKind;
@@ -45,6 +50,8 @@ export interface State {
   focusName: string | null;
 
   change: (recipe: (d: Draft<MapDoc>) => void, opts?: ChangeOpts) => void;
+  /** change() scoped to the current level. */
+  changeLevel: (recipe: (level: Draft<Level>, d: Draft<MapDoc>) => void, opts?: ChangeOpts) => void;
   checkpoint: () => void;
   undo: () => void;
   redo: () => void;
@@ -52,115 +59,156 @@ export interface State {
   select: (sel: Selection) => void;
   setTool: (tool: Tool) => void;
   setView: (view: View) => void;
+  setLevel: (levelId: string) => void;
   requestFit: () => void;
 }
 
-function exists(doc: MapDoc, sel: Selection): boolean {
+export function findLevel(doc: MapDoc, levelId: string): Level {
+  return doc.levels.find((l) => l.id === levelId) ?? doc.levels[0];
+}
+
+export const currentLevel = (s: Pick<State, 'doc' | 'levelId'>): Level => findLevel(s.doc, s.levelId);
+
+function exists(level: Level, sel: Selection): boolean {
   if (!sel) return true;
   const list =
     sel.kind === 'room'
-      ? doc.rooms
+      ? level.rooms
       : sel.kind === 'corridor'
-        ? doc.corridors
+        ? level.corridors
         : sel.kind === 'stamp'
-          ? doc.stamps
-          : doc.scribbles;
+          ? level.stamps
+          : level.scribbles;
   return list.some((x) => x.id === sel.id);
 }
 
-export const useStore = create<State>()((set, get) => ({
-  doc: createEmptyDoc(),
-  past: [],
-  future: [],
-  lastKey: null,
-  lastTime: 0,
+/** The level an undo/redo step touched: unchanged levels keep their identity thanks to immer. */
+function changedLevelId(from: MapDoc, to: MapDoc, fallback: string): string {
+  const before = new Map(from.levels.map((l) => [l.id, l]));
+  const changed = to.levels.find((l) => before.get(l.id) !== l);
+  if (changed) return changed.id;
+  return to.levels.some((l) => l.id === fallback) ? fallback : to.levels[0].id;
+}
 
-  selection: null,
-  tool: 'select',
-  stampKind: 'door',
-  view: { x: 300, y: 200, zoom: 1 },
-  snap: false,
-  penSize: 4,
-  penColor: '#27357e',
-  ready: false,
-  fitRequest: 0,
-  focusName: null,
+const initialDoc = createEmptyDoc();
 
-  change(recipe, opts = {}) {
-    const { history = true, key } = opts;
+export const useStore = create<State>()((set, get) => {
+  /** Swap in a document from history, following the change to its level. */
+  const travel = (next: MapDoc, patch: Partial<State>) => {
     const s = get();
-    const next = produce(s.doc, recipe);
-    if (next === s.doc) return;
-    if (!history) {
-      set({ doc: next });
-      return;
-    }
-    const now = Date.now();
-    const coalesce = key != null && key === s.lastKey && now - s.lastTime < COALESCE_MS;
-    set({
-      doc: next,
-      past: coalesce ? s.past : [...s.past.slice(-HISTORY_LIMIT + 1), s.doc],
-      future: [],
-      lastKey: key ?? null,
-      lastTime: now,
-    });
-  },
+    const levelId = changedLevelId(s.doc, next, s.levelId);
+    const sameLevel = levelId === s.levelId;
+    set({ ...patch, doc: next, lastKey: null });
+    if (!sameLevel) get().setLevel(levelId);
+    const level = findLevel(next, get().levelId);
+    if (!exists(level, get().selection)) set({ selection: null });
+  };
 
-  checkpoint() {
-    const s = get();
-    set({ past: [...s.past.slice(-HISTORY_LIMIT + 1), s.doc], future: [], lastKey: null });
-  },
+  return {
+    doc: initialDoc,
+    past: [],
+    future: [],
+    lastKey: null,
+    lastTime: 0,
 
-  undo() {
-    const s = get();
-    const prev = s.past[s.past.length - 1];
-    if (!prev) return;
-    set({
-      doc: prev,
-      past: s.past.slice(0, -1),
-      future: [s.doc, ...s.future],
-      lastKey: null,
-      selection: exists(prev, s.selection) ? s.selection : null,
-    });
-  },
+    levelId: initialDoc.levels[0].id,
+    levelViews: {},
+    selection: null,
+    tool: 'select',
+    stampKind: 'door',
+    view: { x: 300, y: 200, zoom: 1 },
+    snap: false,
+    penSize: 4,
+    penColor: '#27357e',
+    ready: false,
+    fitRequest: 0,
+    focusName: null,
 
-  redo() {
-    const s = get();
-    const next = s.future[0];
-    if (!next) return;
-    set({
-      doc: next,
-      past: [...s.past, s.doc],
-      future: s.future.slice(1),
-      lastKey: null,
-      selection: exists(next, s.selection) ? s.selection : null,
-    });
-  },
+    change(recipe, opts = {}) {
+      const { history = true, key } = opts;
+      const s = get();
+      const next = produce(s.doc, recipe);
+      if (next === s.doc) return;
+      if (!history) {
+        set({ doc: next });
+        return;
+      }
+      const now = Date.now();
+      const coalesce = key != null && key === s.lastKey && now - s.lastTime < COALESCE_MS;
+      set({
+        doc: next,
+        past: coalesce ? s.past : [...s.past.slice(-HISTORY_LIMIT + 1), s.doc],
+        future: [],
+        lastKey: key ?? null,
+        lastTime: now,
+      });
+    },
 
-  replaceDoc(doc, history) {
-    const s = get();
-    set({
-      doc,
-      past: history ? [...s.past.slice(-HISTORY_LIMIT + 1), s.doc] : [],
-      future: [],
-      lastKey: null,
-      selection: null,
-    });
-  },
+    changeLevel(recipe, opts) {
+      const id = currentLevel(get()).id;
+      get().change((d) => {
+        const level = d.levels.find((l) => l.id === id);
+        if (level) recipe(level, d);
+      }, opts);
+    },
 
-  select(selection) {
-    set({ selection });
-  },
+    checkpoint() {
+      const s = get();
+      set({ past: [...s.past.slice(-HISTORY_LIMIT + 1), s.doc], future: [], lastKey: null });
+    },
 
-  setTool(tool) {
-    set({ tool });
-  },
+    undo() {
+      const s = get();
+      const prev = s.past[s.past.length - 1];
+      if (prev) travel(prev, { past: s.past.slice(0, -1), future: [s.doc, ...s.future] });
+    },
 
-  setView(view) {
-    set({ view });
-  },
+    redo() {
+      const s = get();
+      const next = s.future[0];
+      if (next) travel(next, { past: [...s.past, s.doc], future: s.future.slice(1) });
+    },
 
-  requestFit() {
-    set({ fitRequest: get().fitRequest + 1 });
-  },
-}));
+    replaceDoc(doc, history) {
+      const s = get();
+      set({
+        doc,
+        past: history ? [...s.past.slice(-HISTORY_LIMIT + 1), s.doc] : [],
+        future: [],
+        lastKey: null,
+        selection: null,
+        levelId: doc.levels[0].id,
+        levelViews: {},
+      });
+    },
+
+    select(selection) {
+      set({ selection });
+    },
+
+    setTool(tool) {
+      set({ tool });
+    },
+
+    setView(view) {
+      set({ view });
+    },
+
+    setLevel(levelId) {
+      const s = get();
+      if (levelId === s.levelId || !s.doc.levels.some((l) => l.id === levelId)) return;
+      const saved = s.levelViews[levelId];
+      set({
+        levelViews: { ...s.levelViews, [s.levelId]: s.view },
+        levelId,
+        selection: null,
+        ...(saved ? { view: saved } : {}),
+      });
+      if (!saved) get().requestFit();
+    },
+
+    requestFit() {
+      set({ fitRequest: get().fitRequest + 1 });
+    },
+  };
+});

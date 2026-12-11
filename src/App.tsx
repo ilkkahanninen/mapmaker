@@ -4,6 +4,7 @@ import { MapCanvas } from './canvas/MapCanvas';
 import { PrintView } from './print/PrintView';
 import { useStore } from './store/store';
 import { Inspector } from './ui/Inspector';
+import { LevelTabs } from './ui/LevelTabs';
 import { ToolOptions, Toolbar } from './ui/Toolbar';
 import { TopBar } from './ui/TopBar';
 
@@ -42,6 +43,7 @@ export function App() {
           <div className="canvas-wrap">
             <MapCanvas />
             <ToolOptions />
+            <LevelTabs />
           </div>
           <Inspector />
         </div>

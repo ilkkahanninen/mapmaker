@@ -1,0 +1,89 @@
+import {
+  DEFAULT_SETTINGS,
+  newId,
+  STAMP_KINDS,
+  type Background,
+  type Corridor,
+  type Level,
+  type LevelLink,
+  type MapDoc,
+  type Room,
+  type Scribble,
+  type Stamp,
+} from './types';
+
+/** The single-map format the first version of the app saved. */
+interface DocV1 {
+  version: 1;
+  title?: string;
+  intro?: string;
+  rooms?: Room[];
+  corridors?: Corridor[];
+  scribbles?: Scribble[];
+  stamps?: Stamp[];
+  background?: Background | null;
+  settings?: Partial<MapDoc['settings']>;
+}
+
+const arr = <T>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : []);
+
+function normalizeLevel(raw: Partial<Level>): Level {
+  return {
+    id: typeof raw.id === 'string' ? raw.id : newId(),
+    name: typeof raw.name === 'string' ? raw.name : '',
+    intro: typeof raw.intro === 'string' ? raw.intro : '',
+    rooms: arr(raw.rooms),
+    corridors: arr(raw.corridors),
+    scribbles: arr(raw.scribbles),
+    stamps: arr(raw.stamps).filter((s) => (STAMP_KINDS as readonly string[]).includes(s.kind)),
+    background: raw.background ?? null,
+  };
+}
+
+/** Validate a saved document, upgrade older versions and fill in anything missing. Throws on garbage. */
+export function normalizeDoc(raw: unknown): MapDoc {
+  if (!raw || typeof raw !== 'object') throw new Error('Not a map file.');
+  const version = (raw as { version?: unknown }).version;
+
+  if (version === 1) {
+    const d = raw as DocV1;
+    return normalizeDoc({
+      version: 2,
+      title: d.title,
+      levels: [
+        {
+          id: newId(),
+          name: '',
+          intro: d.intro,
+          rooms: d.rooms,
+          corridors: d.corridors,
+          scribbles: d.scribbles,
+          stamps: d.stamps,
+          background: d.background,
+        },
+      ],
+      levelLinks: [],
+      settings: d.settings,
+    });
+  }
+
+  if (version !== 2) throw new Error('Unsupported map file version.');
+  const d = raw as Partial<MapDoc>;
+  const levels = arr(d.levels).map(normalizeLevel);
+  if (!levels.length) levels.push(normalizeLevel({}));
+
+  // Keep only links between existing rooms on different levels.
+  const levelOf = new Map<string, string>();
+  for (const level of levels) for (const r of level.rooms) levelOf.set(r.id, level.id);
+  const levelLinks = arr<LevelLink>(d.levelLinks)
+    .filter((l) => levelOf.has(l.from) && levelOf.has(l.to) && levelOf.get(l.from) !== levelOf.get(l.to))
+    .map((l) => ({ id: l.id ?? newId(), from: l.from, to: l.to, label: typeof l.label === 'string' ? l.label : '' }));
+
+  return {
+    version: 2,
+    title: typeof d.title === 'string' ? d.title : 'Untitled Map',
+    levels,
+    levelLinks,
+    settings: { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) },
+  };
+}

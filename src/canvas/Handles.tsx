@@ -1,6 +1,6 @@
 import { bboxOf, polygonPath, polylinePath, STAMP_RADIUS } from '../model/geometry';
 import { corridorPoints } from '../model/links';
-import type { MapDoc, Pt } from '../model/types';
+import type { Level, Pt } from '../model/types';
 import type { Selection } from '../store/store';
 
 const SEL = '#1f6feb';
@@ -29,12 +29,12 @@ function midpoints(pts: Pt[], closed: boolean): Pt[] {
 
 /** Selection outline and drag handles. Handles carry data-handle (+ data-index / data-dir). */
 export function SelectionOverlay({
-  doc,
+  level,
   selection,
   zoom,
   interactive,
 }: {
-  doc: MapDoc;
+  level: Level;
   selection: Selection;
   zoom: number;
   interactive: boolean;
@@ -62,7 +62,7 @@ export function SelectionOverlay({
   );
 
   if (selection.kind === 'room') {
-    const r = doc.rooms.find((x) => x.id === selection.id);
+    const r = level.rooms.find((x) => x.id === selection.id);
     if (!r) return null;
     if (r.shape === 'rect') {
       return (
@@ -91,8 +91,8 @@ export function SelectionOverlay({
   }
 
   if (selection.kind === 'corridor') {
-    const c = doc.corridors.find((x) => x.id === selection.id);
-    const pts = c && corridorPoints(doc, c);
+    const c = level.corridors.find((x) => x.id === selection.id);
+    const pts = c && corridorPoints(level, c);
     if (!c || !pts) return null;
     return (
       <g>
@@ -112,7 +112,7 @@ export function SelectionOverlay({
   }
 
   if (selection.kind === 'stamp') {
-    const s = doc.stamps.find((x) => x.id === selection.id);
+    const s = level.stamps.find((x) => x.id === selection.id);
     if (!s) return null;
     const r = STAMP_RADIUS * s.scale * 1.15;
     const a = ((s.rotation - 90) * Math.PI) / 180;
@@ -132,7 +132,7 @@ export function SelectionOverlay({
     );
   }
 
-  const s = doc.scribbles.find((x) => x.id === selection.id);
+  const s = level.scribbles.find((x) => x.id === selection.id);
   if (!s || !s.points.length) return null;
   const b = bboxOf(s.points.map(([x, y]) => ({ x, y })));
   const pad = s.size;

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   clamp,
   dist,
-  docBounds,
   labelPoint,
+  levelBounds,
   movedRoom,
   polylinePath,
   resizeRect,
@@ -23,7 +23,8 @@ import {
   duplicateSelection,
   nudgeSelection,
 } from '../store/actions';
-import { useStore, type SelKind, type Tool, type View } from '../store/store';
+import { displayArrow, firstNumber, LEVEL_DOWN, LEVEL_UP, levelLinkArrows } from '../model/links';
+import { currentLevel, useStore, type SelKind, type Tool, type View } from '../store/store';
 import { SelectionOverlay } from './Handles';
 import { MapLayers } from './MapLayers';
 import { scribblePath } from './strokes';
@@ -73,6 +74,7 @@ function snapPt(p: Pt): Pt {
 export function MapCanvas() {
   const svgRef = useRef<SVGSVGElement>(null);
   const doc = useStore((s) => s.doc);
+  const level = useStore(currentLevel);
   const view = useStore((s) => s.view);
   const tool = useStore((s) => s.tool);
   const selection = useStore((s) => s.selection);
@@ -115,7 +117,7 @@ export function MapCanvas() {
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg || !fitRequest) return;
-    const b = docBounds(useStore.getState().doc);
+    const b = levelBounds(currentLevel(useStore.getState()));
     const w = svg.clientWidth;
     const h = svg.clientHeight;
     if (!b) {
@@ -146,13 +148,13 @@ export function MapCanvas() {
         zoomAt(sx, sy, Math.exp(-e.deltaY * 0.01));
         return;
       }
-      const bg = st.doc.background;
+      const bg = currentLevel(st).background;
       if (st.tool === 'background' && bg && !bg.locked) {
         const p = toWorld(e.clientX, e.clientY);
         const k = Math.exp(-e.deltaY * 0.002);
         const scale = clamp(bg.scale * k, 0.02, 20);
         const kk = scale / bg.scale;
-        st.change(
+        st.changeLevel(
           (d) => {
             if (!d.background) return;
             d.background.scale = scale;
@@ -243,6 +245,13 @@ export function MapCanvas() {
       const svg = svgRef.current;
       if ((e.key === '+' || e.key === '=') && svg) return zoomAt(svg.clientWidth / 2, svg.clientHeight / 2, 1.25);
       if (e.key === '-' && svg) return zoomAt(svg.clientWidth / 2, svg.clientHeight / 2, 0.8);
+      if (e.key === 'PageUp' || e.key === 'PageDown') {
+        e.preventDefault();
+        const i = st.doc.levels.findIndex((l) => l.id === currentLevel(st).id) + (e.key === 'PageUp' ? -1 : 1);
+        const next = st.doc.levels[i];
+        if (next) st.setLevel(next.id);
+        return;
+      }
       if (key === 'f') return st.requestFit();
       if (key === 'g') return useStore.setState({ snap: !st.snap });
       if (TOOL_KEYS[key]) {
@@ -265,13 +274,11 @@ export function MapCanvas() {
     };
   }, [finishPolygon, zoomAt]);
 
-  // Drop an unfinished polygon when switching tools.
+  // Drop an unfinished polygon when switching tools or levels.
   useEffect(() => {
-    if (tool !== 'polygon') {
-      setPoly([]);
-      setHover(null);
-    }
-  }, [tool]);
+    setPoly([]);
+    setHover(null);
+  }, [tool, level.id]);
 
   const startPan = (e: React.PointerEvent) => {
     session.current = { type: 'pan', cx: e.clientX, cy: e.clientY, view: useStore.getState().view };
@@ -298,7 +305,7 @@ export function MapCanvas() {
     const hitKind = hitEl?.dataset.kind;
     const hitId = hitEl?.dataset.id;
     const p = toWorld(e.clientX, e.clientY);
-    const { doc } = st;
+    const level = currentLevel(st);
 
     switch (st.tool) {
       case 'select': {
@@ -307,31 +314,31 @@ export function MapCanvas() {
           const h = handleEl.dataset.handle;
           const index = Number(handleEl.dataset.index);
           if (h === 'resize') {
-            const room = doc.rooms.find((r) => r.id === sel.id);
+            const room = level.rooms.find((r) => r.id === sel.id);
             if (room?.shape === 'rect') {
               session.current = { type: 'resize', id: sel.id, dir: handleEl.dataset.dir!, orig: room, moved: false };
             }
           } else if (h === 'vertex') {
             if (e.altKey || isDouble) {
-              st.change((d) => {
+              st.changeLevel((d) => {
                 const r = d.rooms.find((x) => x.id === sel.id);
                 if (r?.shape === 'polygon' && r.points.length > 3) r.points.splice(index, 1);
               });
             } else session.current = { type: 'vertex', id: sel.id, index, moved: false };
           } else if (h === 'mid') {
-            st.change((d) => {
+            st.changeLevel((d) => {
               const r = d.rooms.find((x) => x.id === sel.id);
               if (r?.shape === 'polygon') r.points.splice(index + 1, 0, snapPt(p));
             });
             session.current = { type: 'vertex', id: sel.id, index: index + 1, moved: true };
           } else if (h === 'waypoint') {
             if (e.altKey || isDouble) {
-              st.change((d) => {
+              st.changeLevel((d) => {
                 d.corridors.find((x) => x.id === sel.id)?.waypoints.splice(index, 1);
               });
             } else session.current = { type: 'waypoint', id: sel.id, index, moved: false };
           } else if (h === 'wmid') {
-            st.change((d) => {
+            st.changeLevel((d) => {
               d.corridors.find((x) => x.id === sel.id)?.waypoints.splice(index, 0, snapPt(p));
             });
             session.current = { type: 'waypoint', id: sel.id, index, moved: true };
@@ -345,10 +352,10 @@ export function MapCanvas() {
         if (hitKind && hitKind !== 'background' && hitId) {
           const kind = hitKind as SelKind;
           const list: (Room | Stamp | Scribble | Corridor)[] = {
-            room: doc.rooms,
-            corridor: doc.corridors,
-            stamp: doc.stamps,
-            scribble: doc.scribbles,
+            room: level.rooms,
+            corridor: level.corridors,
+            stamp: level.stamps,
+            scribble: level.scribbles,
           }[kind];
           const orig = list.find((x) => x.id === hitId);
           if (!orig) return;
@@ -379,7 +386,7 @@ export function MapCanvas() {
       }
 
       case 'corridor': {
-        const room = roomAt(doc, p);
+        const room = roomAt(level, p);
         if (!room) return;
         session.current = { type: 'corridor', from: room.id };
         setPreview({ type: 'corridor', from: labelPoint(room), to: p, target: null });
@@ -395,14 +402,14 @@ export function MapCanvas() {
 
       case 'stamp': {
         const id = addStamp(st.stampKind, snapPt(p));
-        const stamp = useStore.getState().doc.stamps.find((s) => s.id === id)!;
+        const stamp = currentLevel(useStore.getState()).stamps.find((s) => s.id === id)!;
         // Keep dragging the freshly placed stamp; it was already recorded in history.
         session.current = { type: 'move', kind: 'stamp', id, start: p, orig: stamp, moved: true };
         return;
       }
 
       case 'background': {
-        const bg = doc.background;
+        const bg = level.background;
         if (bg && !bg.locked) session.current = { type: 'bg', start: p, orig: bg, moved: false };
         else startPan(e);
         return;
@@ -444,7 +451,7 @@ export function MapCanvas() {
           dy = snapValue(anchor.y + dy) - anchor.y;
         }
         const { kind, id, orig } = s;
-        st.change(
+        st.changeLevel(
           (d) => {
             if (kind === 'room') {
               const i = d.rooms.findIndex((r) => r.id === id);
@@ -472,7 +479,7 @@ export function MapCanvas() {
       case 'resize': {
         begin(s);
         const next = resizeRect(s.orig, s.dir, snapPt(p));
-        st.change(
+        st.changeLevel(
           (d) => {
             const i = d.rooms.findIndex((r) => r.id === s.id);
             if (i >= 0) d.rooms[i] = next;
@@ -485,7 +492,7 @@ export function MapCanvas() {
       case 'vertex': {
         begin(s);
         const q = snapPt(p);
-        st.change(
+        st.changeLevel(
           (d) => {
             const r = d.rooms.find((x) => x.id === s.id);
             if (r?.shape === 'polygon' && r.points[s.index]) r.points[s.index] = q;
@@ -498,7 +505,7 @@ export function MapCanvas() {
       case 'waypoint': {
         begin(s);
         const q = snapPt(p);
-        st.change(
+        st.changeLevel(
           (d) => {
             const c = d.corridors.find((x) => x.id === s.id);
             if (c && c.waypoints[s.index]) c.waypoints[s.index] = q;
@@ -509,13 +516,13 @@ export function MapCanvas() {
       }
 
       case 'rotate': {
-        const stamp = st.doc.stamps.find((x) => x.id === s.id);
+        const stamp = currentLevel(st).stamps.find((x) => x.id === s.id);
         if (!stamp) return;
         begin(s);
         let deg = (Math.atan2(p.y - stamp.y, p.x - stamp.x) * 180) / Math.PI + 90;
         if (!e.altKey) deg = Math.round(deg / 15) * 15;
         deg = ((((deg + 180) % 360) + 360) % 360) - 180;
-        st.change(
+        st.changeLevel(
           (d) => {
             const t = d.stamps.find((x) => x.id === s.id);
             if (t) t.rotation = deg;
@@ -526,11 +533,11 @@ export function MapCanvas() {
       }
 
       case 'scale': {
-        const stamp = st.doc.stamps.find((x) => x.id === s.id);
+        const stamp = currentLevel(st).stamps.find((x) => x.id === s.id);
         if (!stamp) return;
         begin(s);
         const scale = clamp(Math.round((dist(p, stamp) / (STAMP_RADIUS * 1.15)) * 20) / 20, 0.25, 10);
-        st.change(
+        st.changeLevel(
           (d) => {
             const t = d.stamps.find((x) => x.id === s.id);
             if (t) t.scale = scale;
@@ -545,8 +552,8 @@ export function MapCanvas() {
         return;
 
       case 'corridor': {
-        const from = st.doc.rooms.find((r) => r.id === s.from);
-        const target = roomAt(st.doc, p);
+        const from = currentLevel(st).rooms.find((r) => r.id === s.from);
+        const target = roomAt(currentLevel(st), p);
         if (from) {
           setPreview({
             type: 'corridor',
@@ -572,7 +579,7 @@ export function MapCanvas() {
         begin(s);
         const dx = p.x - s.start.x;
         const dy = p.y - s.start.y;
-        st.change(
+        st.changeLevel(
           (d) => {
             if (d.background) {
               d.background.x = s.orig.x + dx;
@@ -607,7 +614,7 @@ export function MapCanvas() {
         break;
       }
       case 'corridor': {
-        const target = roomAt(st.doc, p);
+        const target = roomAt(currentLevel(st), p);
         if (target && target.id !== s.from) addCorridor(s.from, target.id);
         setPreview(null);
         break;
@@ -645,9 +652,34 @@ export function MapCanvas() {
       onContextMenu={(e) => e.preventDefault()}
     >
       <g transform={`translate(${view.x} ${view.y}) scale(${z})`}>
-        <MapLayers doc={doc} />
+        <MapLayers level={level} settings={doc.settings} firstNumber={firstNumber(doc, level.id)} />
 
-        <SelectionOverlay doc={doc} selection={selection} zoom={z} interactive={tool === 'select'} />
+        {/* Editor-only markers for rooms linked to other levels (never printed). */}
+        <g pointerEvents="none" fontSize={doc.settings.numberSize * 0.8} fill="#1f6feb" fontWeight={700}>
+          {level.rooms.map((r) => {
+            const arrows = levelLinkArrows(doc, r.id);
+            if (!arrows) return null;
+            const p = labelPoint(r);
+            const text = [LEVEL_UP, LEVEL_DOWN]
+              .filter((a) => arrows.includes(a))
+              .map(displayArrow)
+              .join(' ');
+            return (
+              <text
+                key={r.id}
+                x={p.x + doc.settings.numberSize * 0.8}
+                y={p.y}
+                dominantBaseline="central"
+                letterSpacing="-0.3em"
+              >
+                <title>Linked to another level</title>
+                {text}
+              </text>
+            );
+          })}
+        </g>
+
+        <SelectionOverlay level={level} selection={selection} zoom={z} interactive={tool === 'select'} />
 
         {preview?.type === 'rect' && (
           <rect
