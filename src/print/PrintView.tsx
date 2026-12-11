@@ -4,6 +4,7 @@ import { firstNumber, roomNumber } from '../model/links';
 import type { Level, MapDoc } from '../model/types';
 import { LinkList } from '../ui/Inspector';
 import { Markdown } from '../ui/Markdown';
+import { AdversaryBlock } from './AdversaryBlock';
 
 const PAGE = {
   A4: { size: 'A4', height: 297 },
@@ -50,6 +51,9 @@ function LevelPages({ doc, level, index }: { doc: MapDoc; level: Level; index: n
               </h2>
               {room.description.trim() && <Markdown source={room.description} />}
               <LinkList doc={doc} room={room} hideEmpty />
+              {room.adversaries.map((adv) => (
+                <AdversaryBlock key={adv.id} adversary={adv} />
+              ))}
             </article>
           ))}
         </section>

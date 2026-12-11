@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { direction8, labelPoint, levelBounds, pointInPolygon, resizeRect, roomOutline } from './geometry';
 import { createLevel, type PolyRoom, type RectRoom } from './types';
 
-const rect: RectRoom = { id: 'a', shape: 'rect', x: 10, y: 20, w: 100, h: 50, name: '', description: '' };
+const rect: RectRoom = { id: 'a', shape: 'rect', x: 10, y: 20, w: 100, h: 50, name: '', description: '', adversaries: [] };
 // An L shape whose centroid lies outside the polygon.
 const ell: PolyRoom = {
   id: 'b',
   shape: 'polygon',
   name: '',
   description: '',
+  adversaries: [],
   points: [
     { x: 0, y: 0 },
     { x: 100, y: 0 },

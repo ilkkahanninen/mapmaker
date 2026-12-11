@@ -549,6 +549,29 @@ textarea {
   font-size: 11px;
   color: var(--ui-muted);
 }
+.adversary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: #fff;
+}
+.adversary-card .row {
+  display: flex;
+  gap: 4px;
+}
+.adversary-card .adversary-name-input {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.adversary-card .icon {
+  padding: 0 7px;
+  font-size: 11px;
+  color: var(--ui-muted);
+}
 .level-link-picker {
   display: flex;
   flex-direction: column;

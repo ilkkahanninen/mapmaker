@@ -2,15 +2,21 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { roomNumber } from '../model/links';
 import { createEmptyDoc } from '../model/types';
 import {
+  addAdversary,
   addCorridor,
   addLevel,
   addLevelLink,
   addRectRoom,
+  convertToPolygon,
   deleteLevel,
   deleteSelection,
+  duplicateSelection,
+  moveAdversary,
   moveLevel,
   moveRoomOrder,
+  removeAdversary,
   removeLevelLink,
+  updateAdversary,
   updateRoom,
 } from './actions';
 import { currentLevel, useStore } from './store';
@@ -177,5 +183,56 @@ describe('levels', () => {
     expect(st().view).toEqual({ x: 5, y: 6, zoom: 2 });
     st().setLevel(l1);
     expect(st().view).toEqual({ x: 1, y: 2, zoom: 0.5 });
+  });
+});
+
+describe('adversaries', () => {
+  const advs = (roomId: string) => level().rooms.find((r) => r.id === roomId)!.adversaries;
+
+  it('are added, edited, reordered and removed on their room', () => {
+    const a = addRectRoom(0, 0, 50, 50);
+    const x = addAdversary(a);
+    const y = addAdversary(a);
+    expect(advs(a).map((v) => v.id)).toEqual([x, y]);
+    updateAdversary(a, x, { name: 'Pulsing Sac', stats: 'STR 2, DEX 2, WIL 10, 2 hp' });
+    expect(advs(a)[0]).toMatchObject({ name: 'Pulsing Sac', stats: 'STR 2, DEX 2, WIL 10, 2 hp', abilities: '' });
+    moveAdversary(a, y, -1);
+    expect(advs(a).map((v) => v.id)).toEqual([y, x]);
+    removeAdversary(a, y);
+    expect(advs(a).map((v) => v.id)).toEqual([x]);
+    st().undo();
+    expect(advs(a)).toHaveLength(2);
+  });
+
+  it('coalesce typing per field into one undo step', () => {
+    const a = addRectRoom(0, 0, 50, 50);
+    const x = addAdversary(a);
+    const before = st().past.length;
+    for (const name of ['P', 'Pu', 'Pulsing']) updateAdversary(a, x, { name }, `adv:${x}:name`);
+    expect(st().past.length).toBe(before + 1);
+    st().undo();
+    expect(advs(a)[0].name).toBe('');
+  });
+
+  it('go with their room when it is duplicated (with new ids) or converted to a polygon', () => {
+    const a = addRectRoom(0, 0, 50, 50);
+    const x = addAdversary(a);
+    updateAdversary(a, x, { name: 'Crawling Carapace' });
+    convertToPolygon(a);
+    expect(advs(a)).toMatchObject([{ id: x, name: 'Crawling Carapace' }]);
+    st().select({ kind: 'room', id: a });
+    duplicateSelection();
+    const copy = level().rooms[1];
+    expect(copy.adversaries).toHaveLength(1);
+    expect(copy.adversaries[0].name).toBe('Crawling Carapace');
+    expect(copy.adversaries[0].id).not.toBe(x);
+  });
+
+  it('are removed with their room', () => {
+    const a = addRectRoom(0, 0, 50, 50);
+    addAdversary(a);
+    st().select({ kind: 'room', id: a });
+    deleteSelection();
+    expect(level().rooms).toHaveLength(0);
   });
 });

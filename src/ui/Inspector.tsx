@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { displayArrow, firstNumber, levelLabel, roomIndex, roomLinks, roomNumber, roomTitle } from '../model/links';
 import {
   STAMP_KINDS,
+  type Adversary,
   type Corridor,
   type Level,
   type MapDoc,
@@ -12,16 +13,20 @@ import {
 } from '../model/types';
 import { STAMPS } from '../stamps/library';
 import {
+  addAdversary,
   addLevelLink,
   convertToPolygon,
   deleteLevel,
   deleteSelection,
   goToRoom,
+  moveAdversary,
   moveLevel,
   moveRoomOrder,
+  removeAdversary,
   removeLevelLink,
   setBackground,
   setRoomNumber,
+  updateAdversary,
   updateLevel,
   updateLevelLink,
   updateRoom,
@@ -182,9 +187,86 @@ function LevelLinkPicker({ doc, room }: { doc: MapDoc; room: Room }) {
   );
 }
 
+/** Edits one adversary of a room. They are not drawn on the map; the key prints them as stat blocks. */
+function AdversaryEditor({
+  room,
+  adversary,
+  index,
+  autoFocus,
+}: {
+  room: Room;
+  adversary: Adversary;
+  index: number;
+  autoFocus: boolean;
+}) {
+  const key = (field: string) => `adv:${adversary.id}:${field}`;
+  const set = (field: keyof Omit<Adversary, 'id'>) => (value: string) =>
+    updateAdversary(room.id, adversary.id, { [field]: value }, key(field));
+  return (
+    <div className="adversary-card">
+      <div className="row">
+        <input
+          className="adversary-name-input"
+          value={adversary.name}
+          placeholder="Name, e.g. Pulsing Sac"
+          aria-label="Adversary name"
+          autoFocus={autoFocus}
+          onChange={(e) => set('name')(e.target.value)}
+        />
+        {room.adversaries.length > 1 && (
+          <>
+            <button className="icon" title="Move up" disabled={index === 0} onClick={() => moveAdversary(room.id, adversary.id, -1)}>
+              ↑
+            </button>
+            <button
+              className="icon"
+              title="Move down"
+              disabled={index === room.adversaries.length - 1}
+              onClick={() => moveAdversary(room.id, adversary.id, 1)}
+            >
+              ↓
+            </button>
+          </>
+        )}
+        <button className="icon" title="Remove adversary" aria-label="Remove adversary" onClick={() => removeAdversary(room.id, adversary.id)}>
+          ✕
+        </button>
+      </div>
+      <label className="field">
+        Stats
+        <input
+          value={adversary.stats}
+          placeholder="STR 2, DEX 2, WIL 10, 2 hp. Does not attack normally."
+          onChange={(e) => set('stats')(e.target.value)}
+        />
+      </label>
+      <label className="field">
+        Description
+        <textarea
+          rows={2}
+          value={adversary.description}
+          placeholder="Driven by desire to be left alone."
+          onChange={(e) => set('description')(e.target.value)}
+        />
+      </label>
+      <div className="field">
+        Abilities
+        <MarkdownField
+          rows={3}
+          value={adversary.abilities}
+          placeholder={'**Psychic Scream:** All in the same room lose d6 WIL…'}
+          onChange={set('abilities')}
+        />
+      </div>
+    </div>
+  );
+}
+
 function RoomPanel({ doc, room }: { doc: MapDoc; room: Room }) {
   const focusName = useStore((s) => s.focusName);
   const nameRef = useRef<HTMLInputElement>(null);
+  // The adversary just added, so its name field gets focus.
+  const [newAdversary, setNewAdversary] = useState<string | null>(null);
   const info = roomIndex(doc).get(room.id);
   const n = info?.number ?? 0;
   // Rooms can be renumbered within their level; numbers run on across levels.
@@ -238,6 +320,18 @@ function RoomPanel({ doc, room }: { doc: MapDoc; room: Room }) {
           placeholder={'Markdown, for example:\n\n- **Dark cave** (echo sounds)\n- A crawlway leads north'}
           onChange={(v) => updateRoom(room.id, { description: v }, `desc:${room.id}`)}
         />
+      </div>
+      <div className="field">
+        Adversaries
+        {room.adversaries.map((a, i) => (
+          <AdversaryEditor key={a.id} room={room} adversary={a} index={i} autoFocus={a.id === newAdversary} />
+        ))}
+        <div className="actions">
+          <button onClick={() => setNewAdversary(addAdversary(room.id))}>+ Add adversary</button>
+        </div>
+        {room.adversaries.length === 0 && (
+          <span className="muted small">Not drawn on the map. Printed as a stat block after the room in the key.</span>
+        )}
       </div>
       <div className="field">
         Links
@@ -552,6 +646,12 @@ function LevelPanel({ doc, level }: { doc: MapDoc; level: Level }) {
               <li key={r.id}>
                 <button className="link" onClick={() => useStore.getState().select({ kind: 'room', id: r.id })}>
                   <span className="room-num">{first + i}</span> {r.name || <span className="muted">Unnamed</span>}
+                  {r.adversaries.length > 0 && (
+                    <span className="muted small">
+                      {' '}
+                      · {r.adversaries.length} {r.adversaries.length === 1 ? 'adversary' : 'adversaries'}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}

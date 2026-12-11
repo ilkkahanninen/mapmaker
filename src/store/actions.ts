@@ -2,8 +2,10 @@ import type { Draft } from 'immer';
 import { labelPoint, movedRoom } from '../model/geometry';
 import { roomIndex } from '../model/links';
 import {
+  createAdversary,
   createLevel,
   newId,
+  type Adversary,
   type Background,
   type Corridor,
   type Level,
@@ -20,7 +22,7 @@ const st = () => useStore.getState();
 export function addRectRoom(x: number, y: number, w: number, h: number): string {
   const id = newId();
   st().changeLevel((l) => {
-    l.rooms.push({ id, shape: 'rect', x, y, w, h, name: '', description: '' });
+    l.rooms.push({ id, shape: 'rect', x, y, w, h, name: '', description: '', adversaries: [] });
   });
   st().select({ kind: 'room', id });
   useStore.setState({ focusName: id });
@@ -30,7 +32,14 @@ export function addRectRoom(x: number, y: number, w: number, h: number): string 
 export function addPolyRoom(points: Pt[]): string {
   const id = newId();
   st().changeLevel((l) => {
-    l.rooms.push({ id, shape: 'polygon', points: points.map((p) => ({ ...p })), name: '', description: '' });
+    l.rooms.push({
+      id,
+      shape: 'polygon',
+      points: points.map((p) => ({ ...p })),
+      name: '',
+      description: '',
+      adversaries: [],
+    });
   });
   st().select({ kind: 'room', id });
   useStore.setState({ focusName: id });
@@ -89,6 +98,7 @@ export function convertToPolygon(id: string) {
       id: r.id,
       name: r.name,
       description: r.description,
+      adversaries: r.adversaries,
       shape: 'polygon',
       points: [
         { x: r.x, y: r.y },
@@ -169,7 +179,7 @@ export function duplicateSelection() {
     const r = level.rooms.find((x) => x.id === sel.id);
     if (!r) return;
     s.changeLevel((l) => {
-      l.rooms.push({ ...movedRoom(r, OFFSET, OFFSET), id });
+      l.rooms.push({ ...movedRoom(r, OFFSET, OFFSET), id, adversaries: r.adversaries.map((a) => ({ ...a, id: newId() })) });
     });
   } else if (sel.kind === 'stamp') {
     const t = level.stamps.find((x) => x.id === sel.id);
@@ -197,6 +207,58 @@ export function updateRoom(id: string, patch: Partial<Pick<Room, 'name' | 'descr
     },
     { key },
   );
+}
+
+// ---------- Adversaries (belong to a room, printed in the key) ----------
+
+function findRoomDraft(d: Draft<MapDoc>, roomId: string) {
+  for (const l of d.levels) {
+    const r = l.rooms.find((x) => x.id === roomId);
+    if (r) return r;
+  }
+  return undefined;
+}
+
+export function addAdversary(roomId: string): string {
+  const adversary = createAdversary();
+  st().change((d) => {
+    findRoomDraft(d, roomId)?.adversaries.push(adversary);
+  });
+  return adversary.id;
+}
+
+export function updateAdversary(
+  roomId: string,
+  adversaryId: string,
+  patch: Partial<Omit<Adversary, 'id'>>,
+  key?: string,
+) {
+  st().change(
+    (d) => {
+      const a = findRoomDraft(d, roomId)?.adversaries.find((x) => x.id === adversaryId);
+      if (a) Object.assign(a, patch);
+    },
+    { key },
+  );
+}
+
+export function removeAdversary(roomId: string, adversaryId: string) {
+  st().change((d) => {
+    const r = findRoomDraft(d, roomId);
+    if (r) r.adversaries = r.adversaries.filter((x) => x.id !== adversaryId);
+  });
+}
+
+export function moveAdversary(roomId: string, adversaryId: string, delta: number) {
+  st().change((d) => {
+    const r = findRoomDraft(d, roomId);
+    if (!r) return;
+    const from = r.adversaries.findIndex((x) => x.id === adversaryId);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= r.adversaries.length) return;
+    const [a] = r.adversaries.splice(from, 1);
+    r.adversaries.splice(to, 0, a);
+  });
 }
 
 /** Set the current level's background image. */

@@ -11,6 +11,7 @@ const room = (id: string, x: number, y: number, name = ''): RectRoom => ({
   h: 40,
   name,
   description: '',
+  adversaries: [],
 });
 
 /**

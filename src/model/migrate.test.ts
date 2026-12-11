@@ -47,6 +47,22 @@ describe('normalizeDoc', () => {
     expect(doc.levels[1]).toMatchObject({ name: '', intro: '', corridors: [], background: null });
   });
 
+  it('gives older rooms an empty adversary list and tidies saved adversaries', () => {
+    const doc = normalizeDoc({
+      version: 2,
+      levels: [
+        {
+          id: 'l1',
+          rooms: [rect('a'), { ...rect('b'), adversaries: [{ id: 'x', name: 'Pulsing Sac', stats: 'STR 2' }] }],
+        },
+      ],
+    });
+    expect(doc.levels[0].rooms[0].adversaries).toEqual([]);
+    expect(doc.levels[0].rooms[1].adversaries).toEqual([
+      { id: 'x', name: 'Pulsing Sac', stats: 'STR 2', description: '', abilities: '' },
+    ]);
+  });
+
   it('always has at least one level', () => {
     expect(normalizeDoc({ version: 2, levels: [] }).levels).toHaveLength(1);
   });

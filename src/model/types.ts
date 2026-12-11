@@ -1,10 +1,23 @@
 export type Pt = { x: number; y: number };
 
+/** A creature or NPC that belongs to a room. Not drawn on the map; printed as a stat block in the key. */
+export interface Adversary {
+  id: string;
+  name: string;
+  /** One line, e.g. "STR 2, DEX 2, WIL 10, 2 hp. Does not attack normally." */
+  stats: string;
+  /** Markdown, e.g. "Driven by desire to be left alone." */
+  description: string;
+  /** Markdown, e.g. "**Psychic Scream:** All in the same room lose d6 WIL…" */
+  abilities: string;
+}
+
 interface RoomBase {
   id: string;
   name: string;
   /** Markdown */
   description: string;
+  adversaries: Adversary[];
 }
 
 export interface RectRoom extends RoomBase {
@@ -136,6 +149,10 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export const newId = (): string => crypto.randomUUID();
+
+export function createAdversary(): Adversary {
+  return { id: newId(), name: '', stats: '', description: '', abilities: '' };
+}
 
 export function createLevel(name = ''): Level {
   return {

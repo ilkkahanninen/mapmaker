@@ -107,8 +107,44 @@
     width: 4.5mm;
     font-family: system-ui, sans-serif;
   }
+  .key-entry .links .arrow {
+    color: #1d1a17;
+  }
   .key-entry .links li.level .arrow {
     letter-spacing: -0.35em;
+  }
+  .adversary {
+    margin: 3mm 0 0 3mm;
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-size: 8.5pt;
+    line-height: 1.35;
+    break-inside: avoid;
+  }
+  .adversary-name {
+    margin: 0;
+    padding-bottom: 0.8mm;
+    font-size: 9pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    border-bottom: 0.5pt solid #1d1a17;
+  }
+  .adversary > * + * {
+    margin: 0;
+    padding: 0.9mm 0;
+    border-top: 0.4pt dotted #1d1a17;
+  }
+  .adversary-name + * {
+    border-top: none;
+  }
+  .adversary .md p {
+    margin: 0;
+  }
+  .adversary .md p + p {
+    margin-top: 1mm;
+  }
+  .adversary-description {
+    font-style: italic;
   }
   .key-entry .links .ref {
     text-decoration: underline;

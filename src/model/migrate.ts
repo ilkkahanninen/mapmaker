@@ -1,6 +1,7 @@
 import {
   DEFAULT_SETTINGS,
   newId,
+  type Adversary,
   STAMP_KINDS,
   type Background,
   type Corridor,
@@ -26,13 +27,34 @@ interface DocV1 {
 }
 
 const arr = <T>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+function normalizeAdversary(raw: Partial<Adversary>): Adversary {
+  return {
+    id: str(raw.id) || newId(),
+    name: str(raw.name),
+    stats: str(raw.stats),
+    description: str(raw.description),
+    abilities: str(raw.abilities),
+  };
+}
+
+/** Rooms saved before adversaries existed get an empty list. */
+function normalizeRoom(raw: Room): Room {
+  return {
+    ...raw,
+    name: str(raw.name),
+    description: str(raw.description),
+    adversaries: arr(raw.adversaries as Partial<Adversary>[] | undefined).map(normalizeAdversary),
+  };
+}
 
 function normalizeLevel(raw: Partial<Level>): Level {
   return {
     id: typeof raw.id === 'string' ? raw.id : newId(),
     name: typeof raw.name === 'string' ? raw.name : '',
     intro: typeof raw.intro === 'string' ? raw.intro : '',
-    rooms: arr(raw.rooms),
+    rooms: arr(raw.rooms).map(normalizeRoom),
     corridors: arr(raw.corridors),
     scribbles: arr(raw.scribbles),
     stamps: arr(raw.stamps).filter((s) => (STAMP_KINDS as readonly string[]).includes(s.kind)),
