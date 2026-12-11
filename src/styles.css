@@ -212,6 +212,67 @@ textarea {
   min-height: 0;
   overflow: hidden;
 }
+.notice-tip {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 9px));
+  padding: 6px 10px 7px;
+  border-radius: 6px;
+  background: #2b2622;
+  color: #f4efe6;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(30, 20, 10, 0.28);
+}
+.notice-tip.below {
+  transform: translate(-50%, 9px);
+}
+.notice-tip::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-top-color: #2b2622;
+}
+.notice-tip.below::after {
+  top: auto;
+  bottom: 100%;
+  border-top-color: transparent;
+  border-bottom-color: #2b2622;
+}
+.notice-tip strong {
+  display: block;
+  margin-bottom: 1px;
+  font-family: var(--heading);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.notice-tip ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.notice-tip li::before {
+  content: '!';
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #c2610c;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+  vertical-align: 1px;
+}
+
 .map-canvas {
   display: block;
   width: 100%;

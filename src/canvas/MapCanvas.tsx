@@ -24,6 +24,7 @@ import {
   nudgeSelection,
 } from '../store/actions';
 import { displayArrow, firstNumber, LEVEL_DOWN, LEVEL_UP, levelLinkArrows } from '../model/links';
+import { noticeAnchor, roomNotices } from '../model/notices';
 import { currentLevel, useStore, type SelKind, type Tool, type View } from '../store/store';
 import { SelectionOverlay } from './Handles';
 import { MapLayers } from './MapLayers';
@@ -87,6 +88,8 @@ export function MapCanvas() {
   const [hover, setHover] = useState<Pt | null>(null);
   const [panning, setPanning] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
+  /** Room whose notice mark is hovered, for the tooltip. */
+  const [noticeRoom, setNoticeRoom] = useState<string | null>(null);
   const session = useRef<Session | null>(null);
   const lastDown = useRef({ t: 0, x: 0, y: 0 });
   const polyRef = useRef(poly);
@@ -635,107 +638,178 @@ export function MapCanvas() {
   const cursor =
     panning ? 'grabbing' : spaceHeld ? 'grab' : tool === 'select' ? 'default' : tool === 'background' ? 'move' : 'crosshair';
   const z = view.zoom;
+  const first = firstNumber(doc, level.id);
+  const { numberSize, paperColor } = doc.settings;
+
+  const notices = level.rooms.flatMap((r, i) => {
+    const list = roomNotices(r);
+    if (!list.length) return [];
+    const number = first + i;
+    return [{ room: r, number, list, at: noticeAnchor(labelPoint(r), number, numberSize) }];
+  });
+  const tip = notices.find((n) => n.room.id === noticeRoom);
 
   return (
-    <svg
-      ref={svgRef}
-      className="map-canvas"
-      style={{
-        cursor,
-        backgroundSize: `${20 * z}px ${20 * z}px`,
-        backgroundPosition: `${view.x}px ${view.y}px`,
-      }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerCancel}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      <g transform={`translate(${view.x} ${view.y}) scale(${z})`}>
-        <MapLayers level={level} settings={doc.settings} firstNumber={firstNumber(doc, level.id)} />
+    <>
+      <svg
+        ref={svgRef}
+        className="map-canvas"
+        style={{
+          cursor,
+          backgroundSize: `${20 * z}px ${20 * z}px`,
+          backgroundPosition: `${view.x}px ${view.y}px`,
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <g transform={`translate(${view.x} ${view.y}) scale(${z})`}>
+          <MapLayers level={level} settings={doc.settings} firstNumber={first} />
 
-        {/* Editor-only markers for rooms linked to other levels (never printed). */}
-        <g pointerEvents="none" fontSize={doc.settings.numberSize * 0.8} fill="#1f6feb" fontWeight={700}>
-          {level.rooms.map((r) => {
-            const arrows = levelLinkArrows(doc, r.id);
-            if (!arrows) return null;
-            const p = labelPoint(r);
-            const text = [LEVEL_UP, LEVEL_DOWN]
-              .filter((a) => arrows.includes(a))
-              .map(displayArrow)
-              .join(' ');
-            return (
-              <text
-                key={r.id}
-                x={p.x + doc.settings.numberSize * 0.8}
-                y={p.y}
-                dominantBaseline="central"
-                letterSpacing="-0.3em"
+          {/* Editor-only markers for rooms linked to other levels (never printed). */}
+          <g pointerEvents="none" fontSize={doc.settings.numberSize * 0.8} fill="#1f6feb" fontWeight={700}>
+            {level.rooms.map((r) => {
+              const arrows = levelLinkArrows(doc, r.id);
+              if (!arrows) return null;
+              const p = labelPoint(r);
+              const text = [LEVEL_UP, LEVEL_DOWN]
+                .filter((a) => arrows.includes(a))
+                .map(displayArrow)
+                .join(' ');
+              return (
+                <text
+                  key={r.id}
+                  x={p.x + doc.settings.numberSize * 0.8}
+                  y={p.y}
+                  dominantBaseline="central"
+                  letterSpacing="-0.3em"
+                >
+                  <title>Linked to another level</title>
+                  {text}
+                </text>
+              );
+            })}
+          </g>
+
+          {/* Editor-only notices for rooms missing a title or description (never printed).
+              They count as part of the room, so clicking one selects or drags the room. */}
+          <g>
+            {notices.map(({ room, number, list, at }) => (
+              <g
+                key={room.id}
+                className="room-notice"
+                data-kind="room"
+                data-id={room.id}
+                role="img"
+                aria-label={`Room ${number}: ${list.join(', ')}`}
+                onPointerEnter={(e) => {
+                  if (!e.buttons) setNoticeRoom(room.id);
+                }}
+                onPointerLeave={() => setNoticeRoom((id) => (id === room.id ? null : id))}
+                onPointerDown={() => setNoticeRoom(null)}
               >
-                <title>Linked to another level</title>
-                {text}
-              </text>
-            );
-          })}
-        </g>
+                <circle cx={at.x} cy={at.y} r={at.r} fill="#c2610c" stroke={paperColor} strokeWidth={at.r * 0.22} />
+                <path
+                  d={`M${at.x} ${at.y - at.r * 0.5} V${at.y + at.r * 0.1} M${at.x} ${at.y + at.r * 0.5} v0`}
+                  stroke="#fff"
+                  strokeWidth={at.r * 0.3}
+                  strokeLinecap="round"
+                  pointerEvents="none"
+                />
+              </g>
+            ))}
+          </g>
 
-        <SelectionOverlay level={level} selection={selection} zoom={z} interactive={tool === 'select'} />
+          <SelectionOverlay level={level} selection={selection} zoom={z} interactive={tool === 'select'} />
 
-        {preview?.type === 'rect' && (
-          <rect
-            x={Math.min(preview.a.x, preview.b.x)}
-            y={Math.min(preview.a.y, preview.b.y)}
-            width={Math.abs(preview.b.x - preview.a.x)}
-            height={Math.abs(preview.b.y - preview.a.y)}
-            fill={doc.settings.paperColor}
-            fillOpacity={0.75}
-            stroke="#1f6feb"
-            strokeWidth={1.5 / z}
-            strokeDasharray={`${5 / z} ${3.5 / z}`}
-            pointerEvents="none"
-          />
-        )}
-
-        {preview?.type === 'corridor' && (
-          <path
-            d={polylinePath([preview.from, preview.target ?? preview.to])}
-            stroke={doc.settings.paperColor}
-            strokeOpacity={0.8}
-            strokeWidth={doc.settings.corridorWidth}
-            fill="none"
-            pointerEvents="none"
-            style={{ filter: 'drop-shadow(0 0 1px #1f6feb)' }}
-          />
-        )}
-
-        {preview?.type === 'pen' && (
-          <path d={scribblePath(preview.points, penSize, false)} fill={penColor} pointerEvents="none" />
-        )}
-
-        {tool === 'polygon' && poly.length > 0 && (
-          <g pointerEvents="none">
-            <path
-              d={polylinePath(hover ? [...poly, hover] : poly)}
+          {preview?.type === 'rect' && (
+            <rect
+              x={Math.min(preview.a.x, preview.b.x)}
+              y={Math.min(preview.a.y, preview.b.y)}
+              width={Math.abs(preview.b.x - preview.a.x)}
+              height={Math.abs(preview.b.y - preview.a.y)}
               fill={doc.settings.paperColor}
-              fillOpacity={0.6}
+              fillOpacity={0.75}
               stroke="#1f6feb"
               strokeWidth={1.5 / z}
               strokeDasharray={`${5 / z} ${3.5 / z}`}
+              pointerEvents="none"
             />
-            {poly.map((q, i) => (
-              <circle
-                key={i}
-                cx={q.x}
-                cy={q.y}
-                r={(i === 0 ? 6 : 3.5) / z}
-                fill={i === 0 ? '#fff' : '#1f6feb'}
+          )}
+
+          {preview?.type === 'corridor' && (
+            <path
+              d={polylinePath([preview.from, preview.target ?? preview.to])}
+              stroke={doc.settings.paperColor}
+              strokeOpacity={0.8}
+              strokeWidth={doc.settings.corridorWidth}
+              fill="none"
+              pointerEvents="none"
+              style={{ filter: 'drop-shadow(0 0 1px #1f6feb)' }}
+            />
+          )}
+
+          {preview?.type === 'pen' && (
+            <path d={scribblePath(preview.points, penSize, false)} fill={penColor} pointerEvents="none" />
+          )}
+
+          {tool === 'polygon' && poly.length > 0 && (
+            <g pointerEvents="none">
+              <path
+                d={polylinePath(hover ? [...poly, hover] : poly)}
+                fill={doc.settings.paperColor}
+                fillOpacity={0.6}
                 stroke="#1f6feb"
                 strokeWidth={1.5 / z}
+                strokeDasharray={`${5 / z} ${3.5 / z}`}
               />
-            ))}
-          </g>
-        )}
-      </g>
-    </svg>
+              {poly.map((q, i) => (
+                <circle
+                  key={i}
+                  cx={q.x}
+                  cy={q.y}
+                  r={(i === 0 ? 6 : 3.5) / z}
+                  fill={i === 0 ? '#fff' : '#1f6feb'}
+                  stroke="#1f6feb"
+                  strokeWidth={1.5 / z}
+                />
+              ))}
+            </g>
+          )}
+        </g>
+      </svg>
+      {tip && (
+        <NoticeTip
+          x={view.x + tip.at.x * z}
+          y={view.y + tip.at.y * z}
+          r={tip.at.r * z}
+          number={tip.number}
+          name={tip.room.name}
+          list={tip.list}
+        />
+      )}
+    </>
+  );
+}
+
+/** Tooltip over a notice mark; flips below the mark near the top edge. */
+function NoticeTip(props: { x: number; y: number; r: number; number: number; name: string; list: string[] }) {
+  const below = props.y - props.r < 70;
+  const title = props.name.trim() ? `${props.number}: ${props.name.trim()}` : `Room ${props.number}`;
+  return (
+    <div
+      className={`notice-tip${below ? ' below' : ''}`}
+      role="tooltip"
+      style={{ left: props.x, top: below ? props.y + props.r : props.y - props.r }}
+    >
+      <strong>{title}</strong>
+      <ul>
+        {props.list.map((n) => (
+          <li key={n}>{n}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
