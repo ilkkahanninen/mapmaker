@@ -63,6 +63,28 @@ describe('normalizeDoc', () => {
     ]);
   });
 
+  it('gives older levels no event tables and fits saved tables to their die', () => {
+    const doc = normalizeDoc({
+      version: 2,
+      levels: [
+        { id: 'old', rooms: [] },
+        {
+          id: 'new',
+          rooms: [],
+          eventTables: [
+            { id: 't1', title: 'Random events', die: 4, entries: ['Encounter', 'Clue'] },
+            { id: 't2', die: 7, entries: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 42] },
+          ],
+        },
+      ],
+    });
+    expect(doc.levels[0].eventTables).toEqual([]);
+    const [t1, t2] = doc.levels[1].eventTables;
+    expect(t1).toEqual({ id: 't1', title: 'Random events', trigger: '', die: 4, entries: ['Encounter', 'Clue', '', ''] });
+    expect(t2.die).toBe(6);
+    expect(t2.entries).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  });
+
   it('always has at least one level', () => {
     expect(normalizeDoc({ version: 2, levels: [] }).levels).toHaveLength(1);
   });

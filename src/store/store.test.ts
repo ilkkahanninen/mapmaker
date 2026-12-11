@@ -4,6 +4,7 @@ import { createEmptyDoc } from '../model/types';
 import {
   addAdversary,
   addCorridor,
+  addEventTable,
   addLevel,
   addLevelLink,
   addRectRoom,
@@ -12,11 +13,16 @@ import {
   deleteSelection,
   duplicateSelection,
   moveAdversary,
+  moveEventTable,
   moveLevel,
   moveRoomOrder,
   removeAdversary,
+  removeEventTable,
   removeLevelLink,
+  setEventTableDie,
   updateAdversary,
+  updateEventEntry,
+  updateEventTable,
   updateRoom,
 } from './actions';
 import { currentLevel, useStore } from './store';
@@ -234,5 +240,65 @@ describe('adversaries', () => {
     st().select({ kind: 'room', id: a });
     deleteSelection();
     expect(level().rooms).toHaveLength(0);
+  });
+});
+
+describe('event tables', () => {
+  const tables = () => level().eventTables;
+
+  it('start as a d6 with six empty rows and can be edited', () => {
+    const t = addEventTable();
+    expect(tables()).toEqual([{ id: t, title: 'Random events', trigger: '', die: 6, entries: ['', '', '', '', '', ''] }]);
+    updateEventTable(t, { title: 'Encounters', trigger: 'New room, loitering or noise' });
+    updateEventEntry(t, 0, 'Encounter');
+    updateEventEntry(t, 1, 'Clue of nearby **Encounter**');
+    updateEventEntry(t, 9, 'out of range'); // ignored
+    expect(tables()[0]).toMatchObject({
+      title: 'Encounters',
+      trigger: 'New room, loitering or noise',
+      entries: ['Encounter', 'Clue of nearby **Encounter**', '', '', '', ''],
+    });
+  });
+
+  it('coalesce typing in a row into one undo step', () => {
+    const t = addEventTable();
+    const before = st().past.length;
+    for (const text of ['E', 'En', 'Encounter']) updateEventEntry(t, 0, text, `evt:${t}:0`);
+    expect(st().past.length).toBe(before + 1);
+    st().undo();
+    expect(tables()[0].entries[0]).toBe('');
+  });
+
+  it('resize with the die, and undo brings dropped rows back', () => {
+    const t = addEventTable();
+    for (let i = 0; i < 6; i++) updateEventEntry(t, i, `r${i + 1}`);
+    setEventTableDie(t, 4);
+    expect(tables()[0]).toMatchObject({ die: 4, entries: ['r1', 'r2', 'r3', 'r4'] });
+    setEventTableDie(t, 8);
+    expect(tables()[0]).toMatchObject({ die: 8, entries: ['r1', 'r2', 'r3', 'r4', '', '', '', ''] });
+    st().undo();
+    st().undo();
+    expect(tables()[0]).toMatchObject({ die: 6, entries: ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'] });
+  });
+
+  it('are reordered and removed', () => {
+    const a = addEventTable();
+    const b = addEventTable();
+    moveEventTable(b, -1);
+    expect(tables().map((t) => t.id)).toEqual([b, a]);
+    removeEventTable(b);
+    expect(tables().map((t) => t.id)).toEqual([a]);
+  });
+
+  it('belong to their own level', () => {
+    const l1 = st().levelId;
+    addEventTable();
+    addLevel();
+    expect(tables()).toEqual([]);
+    addEventTable();
+    addEventTable();
+    st().setLevel(l1);
+    expect(tables()).toHaveLength(1);
+    expect(st().doc.levels[1].eventTables).toHaveLength(2);
   });
 });

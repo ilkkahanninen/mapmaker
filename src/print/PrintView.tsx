@@ -5,6 +5,7 @@ import type { Level, MapDoc } from '../model/types';
 import { LinkList } from '../ui/Inspector';
 import { Markdown } from '../ui/Markdown';
 import { AdversaryBlock } from './AdversaryBlock';
+import { EventTableBlock } from './EventTableBlock';
 
 const PAGE = {
   A4: { size: 'A4', height: 297 },
@@ -40,6 +41,14 @@ function LevelPages({ doc, level, index }: { doc: MapDoc; level: Level; index: n
           </svg>
         </div>
       </section>
+
+      {level.eventTables.length > 0 && (
+        <section className="print-events">
+          {level.eventTables.map((t) => (
+            <EventTableBlock key={t.id} table={t} />
+          ))}
+        </section>
+      )}
 
       {level.rooms.length > 0 && (
         <section className="print-key">

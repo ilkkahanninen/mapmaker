@@ -4,11 +4,17 @@ import { useMemo } from 'react';
 
 marked.use({ gfm: true, breaks: true });
 
-export function renderMarkdown(md: string): string {
-  return DOMPurify.sanitize(marked.parse(md, { async: false }));
+export function renderMarkdown(md: string, inline = false): string {
+  const html = inline ? marked.parseInline(md, { async: false }) : marked.parse(md, { async: false });
+  return DOMPurify.sanitize(html);
 }
 
-export function Markdown({ source, className = '' }: { source: string; className?: string }) {
-  const html = useMemo(() => renderMarkdown(source), [source]);
-  return <div className={`md ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
+/** Sanitized markdown. `inline` renders without paragraphs, e.g. for table cells. */
+export function Markdown({ source, className = '', inline = false }: { source: string; className?: string; inline?: boolean }) {
+  const html = useMemo(() => renderMarkdown(source, inline), [source, inline]);
+  return inline ? (
+    <span className={`md ${className}`} dangerouslySetInnerHTML={{ __html: html }} />
+  ) : (
+    <div className={`md ${className}`} dangerouslySetInnerHTML={{ __html: html }} />
+  );
 }

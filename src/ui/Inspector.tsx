@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { displayArrow, firstNumber, levelLabel, roomIndex, roomLinks, roomNumber, roomTitle } from '../model/links';
 import {
+  EVENT_DICE,
   STAMP_KINDS,
   type Adversary,
   type Corridor,
+  type EventTable,
   type Level,
   type MapDoc,
   type Room,
@@ -14,19 +16,25 @@ import {
 import { STAMPS } from '../stamps/library';
 import {
   addAdversary,
+  addEventTable,
   addLevelLink,
   convertToPolygon,
   deleteLevel,
   deleteSelection,
   goToRoom,
   moveAdversary,
+  moveEventTable,
   moveLevel,
   moveRoomOrder,
   removeAdversary,
+  removeEventTable,
   removeLevelLink,
   setBackground,
+  setEventTableDie,
   setRoomNumber,
   updateAdversary,
+  updateEventEntry,
+  updateEventTable,
   updateLevel,
   updateLevelLink,
   updateRoom,
@@ -203,7 +211,7 @@ function AdversaryEditor({
   const set = (field: keyof Omit<Adversary, 'id'>) => (value: string) =>
     updateAdversary(room.id, adversary.id, { [field]: value }, key(field));
   return (
-    <div className="adversary-card">
+    <div className="card adversary-card">
       <div className="row">
         <input
           className="adversary-name-input"
@@ -597,6 +605,106 @@ function BackgroundSection({ level }: { level: Level }) {
   );
 }
 
+/** Edits one random event table of the current level. */
+function EventTableEditor({
+  table,
+  index,
+  count,
+  autoFocus,
+}: {
+  table: EventTable;
+  index: number;
+  count: number;
+  autoFocus: boolean;
+}) {
+  const changeDie = (die: number) => {
+    const dropped = table.entries.slice(die).filter((e) => e.trim()).length;
+    if (dropped && !confirm(`A d${die} has ${die} rows, so ${dropped} filled row${dropped === 1 ? '' : 's'} will be removed. You can undo this.`)) {
+      return;
+    }
+    setEventTableDie(table.id, die);
+  };
+  return (
+    <div className="card event-card">
+      <div className="row">
+        <input
+          className="card-title-input"
+          value={table.title}
+          placeholder="Random events"
+          aria-label="Table title"
+          autoFocus={autoFocus}
+          onChange={(e) => updateEventTable(table.id, { title: e.target.value }, `evt:${table.id}:title`)}
+        />
+        {count > 1 && (
+          <>
+            <button className="icon" title="Move up" disabled={index === 0} onClick={() => moveEventTable(table.id, -1)}>
+              ↑
+            </button>
+            <button className="icon" title="Move down" disabled={index === count - 1} onClick={() => moveEventTable(table.id, 1)}>
+              ↓
+            </button>
+          </>
+        )}
+        <button className="icon" title="Remove table" aria-label="Remove table" onClick={() => removeEventTable(table.id)}>
+          ✕
+        </button>
+      </div>
+      <div className="row">
+        <label className="field grow">
+          When to roll
+          <input
+            value={table.trigger}
+            placeholder="New room, loitering or noise"
+            onChange={(e) => updateEventTable(table.id, { trigger: e.target.value }, `evt:${table.id}:trigger`)}
+          />
+        </label>
+        <label className="field">
+          Die
+          <select value={table.die} aria-label="Die" onChange={(e) => changeDie(Number(e.target.value))}>
+            {EVENT_DICE.map((d) => (
+              <option key={d} value={d}>
+                d{d}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <ol className="event-rows">
+        {table.entries.map((entry, i) => (
+          <li key={i}>
+            <span className="event-num">{i + 1}</span>
+            <input
+              value={entry}
+              aria-label={`Result ${i + 1}`}
+              placeholder={i === 0 ? 'Encounter' : i === 1 ? 'Clue of nearby encounter' : ''}
+              onChange={(e) => updateEventEntry(table.id, i, e.target.value, `evt:${table.id}:${i}`)}
+            />
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function EventTablesSection({ level }: { level: Level }) {
+  // The table just added, so its title gets focus.
+  const [added, setAdded] = useState<string | null>(null);
+  return (
+    <section className="section">
+      <h3>Random events</h3>
+      {level.eventTables.map((t, i) => (
+        <EventTableEditor key={t.id} table={t} index={i} count={level.eventTables.length} autoFocus={t.id === added} />
+      ))}
+      <div className="actions">
+        <button onClick={() => setAdded(addEventTable())}>+ Add event table</button>
+      </div>
+      {level.eventTables.length === 0 && (
+        <p className="muted small">Roll tables for this level, e.g. what happens on a new room or noise. Printed at the start of the level's key.</p>
+      )}
+    </section>
+  );
+}
+
 function LevelPanel({ doc, level }: { doc: MapDoc; level: Level }) {
   const index = doc.levels.findIndex((l) => l.id === level.id);
   const first = firstNumber(doc, level.id);
@@ -635,6 +743,8 @@ function LevelPanel({ doc, level }: { doc: MapDoc; level: Level }) {
           onChange={(v) => updateLevel(level.id, { intro: v }, `lintro:${level.id}`)}
         />
       </div>
+
+      <EventTablesSection level={level} />
 
       <BackgroundSection level={level} />
 

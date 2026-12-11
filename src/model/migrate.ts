@@ -1,10 +1,13 @@
 import {
   DEFAULT_SETTINGS,
+  EVENT_DICE,
   newId,
+  resizeEntries,
   type Adversary,
   STAMP_KINDS,
   type Background,
   type Corridor,
+  type EventTable,
   type Level,
   type LevelLink,
   type MapDoc,
@@ -49,6 +52,17 @@ function normalizeRoom(raw: Room): Room {
   };
 }
 
+function normalizeEventTable(raw: Partial<EventTable>): EventTable {
+  const die = (EVENT_DICE as readonly number[]).includes(raw.die as number) ? (raw.die as number) : 6;
+  return {
+    id: str(raw.id) || newId(),
+    title: str(raw.title),
+    trigger: str(raw.trigger),
+    die,
+    entries: resizeEntries(arr(raw.entries).map(str), die),
+  };
+}
+
 function normalizeLevel(raw: Partial<Level>): Level {
   return {
     id: typeof raw.id === 'string' ? raw.id : newId(),
@@ -59,6 +73,7 @@ function normalizeLevel(raw: Partial<Level>): Level {
     scribbles: arr(raw.scribbles),
     stamps: arr(raw.stamps).filter((s) => (STAMP_KINDS as readonly string[]).includes(s.kind)),
     background: raw.background ?? null,
+    eventTables: arr(raw.eventTables).map(normalizeEventTable),
   };
 }
 

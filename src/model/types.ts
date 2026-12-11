@@ -109,6 +109,21 @@ export interface Settings {
   numberSize: number;
 }
 
+/** Dice an event table can use; the table has one row per face. */
+export const EVENT_DICE = [4, 6, 8, 10, 12, 20] as const;
+
+/** A random event table of a level, e.g. "New room, loitering or noise, roll d6". */
+export interface EventTable {
+  id: string;
+  title: string;
+  /** When to roll, e.g. "New room, loitering or noise". */
+  trigger: string;
+  /** One of EVENT_DICE. */
+  die: number;
+  /** Inline markdown; entries[i] is the result for a roll of i + 1. Always `die` long. */
+  entries: string[];
+}
+
 /** One floor of the dungeon: its own map, background and rooms. */
 export interface Level {
   id: string;
@@ -120,6 +135,7 @@ export interface Level {
   scribbles: Scribble[];
   stamps: Stamp[];
   background: Background | null;
+  eventTables: EventTable[];
 }
 
 /** A hand-made connection between rooms on different levels (stairs, chutes, ladders…). */
@@ -164,7 +180,17 @@ export function createLevel(name = ''): Level {
     scribbles: [],
     stamps: [],
     background: null,
+    eventTables: [],
   };
+}
+
+export function createEventTable(): EventTable {
+  return { id: newId(), title: 'Random events', trigger: '', die: 6, entries: Array(6).fill('') };
+}
+
+/** Pad with empty rows or drop rows from the end so the table has `die` rows. */
+export function resizeEntries(entries: string[], die: number): string[] {
+  return Array.from({ length: die }, (_, i) => entries[i] ?? '');
 }
 
 export function createEmptyDoc(): MapDoc {

@@ -3,11 +3,14 @@ import { labelPoint, movedRoom } from '../model/geometry';
 import { roomIndex } from '../model/links';
 import {
   createAdversary,
+  createEventTable,
   createLevel,
+  resizeEntries,
   newId,
   type Adversary,
   type Background,
   type Corridor,
+  type EventTable,
   type Level,
   type MapDoc,
   type Pt,
@@ -258,6 +261,66 @@ export function moveAdversary(roomId: string, adversaryId: string, delta: number
     if (from < 0 || to < 0 || to >= r.adversaries.length) return;
     const [a] = r.adversaries.splice(from, 1);
     r.adversaries.splice(to, 0, a);
+  });
+}
+
+// ---------- Random event tables (on the current level) ----------
+
+function findTable(l: Draft<Level>, id: string) {
+  return l.eventTables.find((t) => t.id === id);
+}
+
+export function addEventTable(): string {
+  const table = createEventTable();
+  st().changeLevel((l) => {
+    l.eventTables.push(table);
+  });
+  return table.id;
+}
+
+export function updateEventTable(id: string, patch: Partial<Pick<EventTable, 'title' | 'trigger'>>, key?: string) {
+  st().changeLevel(
+    (l) => {
+      const t = findTable(l, id);
+      if (t) Object.assign(t, patch);
+    },
+    { key },
+  );
+}
+
+export function updateEventEntry(id: string, index: number, text: string, key?: string) {
+  st().changeLevel(
+    (l) => {
+      const t = findTable(l, id);
+      if (t && index >= 0 && index < t.entries.length) t.entries[index] = text;
+    },
+    { key },
+  );
+}
+
+/** Change the die; rows are added empty or dropped from the end. */
+export function setEventTableDie(id: string, die: number) {
+  st().changeLevel((l) => {
+    const t = findTable(l, id);
+    if (!t) return;
+    t.die = die;
+    t.entries = resizeEntries(t.entries, die);
+  });
+}
+
+export function moveEventTable(id: string, delta: number) {
+  st().changeLevel((l) => {
+    const from = l.eventTables.findIndex((t) => t.id === id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= l.eventTables.length) return;
+    const [t] = l.eventTables.splice(from, 1);
+    l.eventTables.splice(to, 0, t);
+  });
+}
+
+export function removeEventTable(id: string) {
+  st().changeLevel((l) => {
+    l.eventTables = l.eventTables.filter((t) => t.id !== id);
   });
 }
 
