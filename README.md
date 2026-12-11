@@ -16,7 +16,7 @@ npm run build    # type-check + production build into dist/
 | Select | V | Click to select, drag to move, drag empty space to pan. Handles resize rooms, move polygon corners, bend corridors, rotate and scale objects. Double-click or Alt-click a corner or bend to remove it. |
 | Rectangle | R | Drag to draw a room. It gets the next number and its name field is focused. |
 | Polygon | P | Click corners; click the first corner, double-click or press Enter to finish. Backspace removes the last corner, Esc cancels. |
-| Corridor | C | Drag from one room to another. |
+| Corridor | C | Drag from one room to another. A new corridor gets the same width as the one added before it; the tool's Width slider at the top of the map sets it before you draw. |
 | Pen | D | Freehand ink. |
 | Objects | S | Pick a symbol (doors, stairs, hatch, pit…) and click to place. |
 | Background | B | Drag the current level's background image; scroll to scale it. Upload it in the Level panel. |

@@ -33,6 +33,7 @@ import {
   setCorridorDoor,
   setCorridorOneWay,
   setCorridorStairs,
+  setCorridorWidth,
   setEventTableDie,
   setRoomNumber,
   updateAdversary,
@@ -402,7 +403,7 @@ function CorridorPanel({ doc, corridor }: { doc: MapDoc; corridor: Corridor }) {
           min={4}
           max={80}
           value={corridor.width}
-          onChange={(e) => edit((c) => (c.width = Number(e.target.value)), `cwidth:${corridor.id}`)}
+          onChange={(e) => setCorridorWidth(corridor.id, Number(e.target.value))}
         />
       </label>
       <p className="muted small">

@@ -136,7 +136,36 @@ export function addCorridor(from: string, to: string): string | null {
     l.corridors.push(corridor);
   });
   s.select({ kind: 'corridor', id });
+  useStore.setState({ lastCorridorId: id });
   return id;
+}
+
+/**
+ * The corridor added most recently: the one added last in this session, or after a reload
+ * (or if that one is gone) the last corridor on the current level.
+ */
+function newestCorridorId(): string | undefined {
+  const s = st();
+  const id = s.lastCorridorId;
+  if (id && s.doc.levels.some((l) => l.corridors.some((c) => c.id === id))) return id;
+  return currentLevel(s).corridors.at(-1)?.id;
+}
+
+/**
+ * Set a corridor's width. Changing the newest corridor's width also sets the width for new
+ * corridors (in the same undo step), so the next corridor matches the previous one.
+ */
+export function setCorridorWidth(id: string, width: number) {
+  const newest = newestCorridorId() === id;
+  st().changeLevel(
+    (l, d) => {
+      const c = l.corridors.find((x) => x.id === id);
+      if (!c) return;
+      c.width = width;
+      if (newest) d.settings.corridorWidth = width;
+    },
+    { key: `cwidth:${id}` },
+  );
 }
 
 // ---------- Corridor features (on the current level) ----------

@@ -22,6 +22,7 @@ import {
   setCorridorDoor,
   setCorridorOneWay,
   setCorridorStairs,
+  setCorridorWidth,
   setEventTableDie,
   updateAdversary,
   updateEventEntry,
@@ -330,5 +331,49 @@ describe('corridor features', () => {
     expect(get()).toMatchObject({ stairsTop: null, oneWayTo: null });
     st().undo();
     expect(get().oneWayTo).toBe(a);
+  });
+});
+
+describe('corridor width', () => {
+  const threeRooms = () => [addRectRoom(0, 0, 50, 50), addRectRoom(100, 0, 50, 50), addRectRoom(200, 0, 50, 50)];
+  const width = (id: string) => level().corridors.find((c) => c.id === id)!.width;
+
+  it('a new corridor gets the width the previous one was set to', () => {
+    const [a, b, c] = threeRooms();
+    const first = addCorridor(a, b)!;
+    expect(width(first)).toBe(28);
+    setCorridorWidth(first, 12);
+    expect(st().doc.settings.corridorWidth).toBe(12);
+    expect(width(addCorridor(b, c)!)).toBe(12);
+  });
+
+  it('changing an older corridor leaves the next width alone', () => {
+    const [a, b, c] = threeRooms();
+    const first = addCorridor(a, b)!;
+    const second = addCorridor(b, c)!;
+    setCorridorWidth(second, 16);
+    setCorridorWidth(first, 40);
+    expect(width(first)).toBe(40);
+    expect(st().doc.settings.corridorWidth).toBe(16);
+    expect(width(addCorridor(a, c)!)).toBe(16);
+  });
+
+  it('one undo step reverts both the corridor and the next width', () => {
+    const [a, b] = threeRooms();
+    const c = addCorridor(a, b)!;
+    setCorridorWidth(c, 20);
+    setCorridorWidth(c, 14); // dragging the slider coalesces
+    st().undo();
+    expect(width(c)).toBe(28);
+    expect(st().doc.settings.corridorWidth).toBe(28);
+  });
+
+  it('after a reload, the last corridor on the level counts as the newest', () => {
+    const [a, b, c] = threeRooms();
+    addCorridor(a, b);
+    const last = addCorridor(b, c)!;
+    st().replaceDoc(structuredClone(st().doc), false);
+    setCorridorWidth(last, 10);
+    expect(st().doc.settings.corridorWidth).toBe(10);
   });
 });

@@ -48,6 +48,8 @@ export interface State {
   fitRequest: number;
   /** Asks the room inspector to focus its name field. */
   focusName: string | null;
+  /** The corridor added last in this session; its width is the width for the next corridor. */
+  lastCorridorId: string | null;
 
   change: (recipe: (d: Draft<MapDoc>) => void, opts?: ChangeOpts) => void;
   /** change() scoped to the current level. */
@@ -123,6 +125,7 @@ export const useStore = create<State>()((set, get) => {
     ready: false,
     fitRequest: 0,
     focusName: null,
+    lastCorridorId: null,
 
     change(recipe, opts = {}) {
       const { history = true, key } = opts;
@@ -179,6 +182,7 @@ export const useStore = create<State>()((set, get) => {
         selection: null,
         levelId: doc.levels[0].id,
         levelViews: {},
+        lastCorridorId: null,
       });
     },
 
