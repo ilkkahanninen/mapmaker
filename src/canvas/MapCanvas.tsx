@@ -1,0 +1,709 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  clamp,
+  dist,
+  docBounds,
+  labelPoint,
+  movedRoom,
+  polylinePath,
+  resizeRect,
+  roomAt,
+  roomOutline,
+  snapValue,
+  STAMP_RADIUS,
+} from '../model/geometry';
+import type { Background, Corridor, Pt, RectRoom, Room, Scribble, Stamp, StrokePoint } from '../model/types';
+import {
+  addCorridor,
+  addPolyRoom,
+  addRectRoom,
+  addScribble,
+  addStamp,
+  deleteSelection,
+  duplicateSelection,
+  nudgeSelection,
+} from '../store/actions';
+import { useStore, type SelKind, type Tool, type View } from '../store/store';
+import { SelectionOverlay } from './Handles';
+import { MapLayers } from './MapLayers';
+import { scribblePath } from './strokes';
+
+type Session =
+  | { type: 'pan'; cx: number; cy: number; view: View }
+  | { type: 'move'; kind: SelKind; id: string; start: Pt; orig: Room | Stamp | Scribble | Corridor; moved: boolean }
+  | { type: 'resize'; id: string; dir: string; orig: RectRoom; moved: boolean }
+  | { type: 'vertex'; id: string; index: number; moved: boolean }
+  | { type: 'waypoint'; id: string; index: number; moved: boolean }
+  | { type: 'rotate'; id: string; moved: boolean }
+  | { type: 'scale'; id: string; moved: boolean }
+  | { type: 'rect'; start: Pt }
+  | { type: 'corridor'; from: string }
+  | { type: 'pen'; points: StrokePoint[] }
+  | { type: 'bg'; start: Pt; orig: Background; moved: boolean };
+
+type Preview =
+  | { type: 'rect'; a: Pt; b: Pt }
+  | { type: 'corridor'; from: Pt; to: Pt; target: Pt | null }
+  | { type: 'pen'; points: StrokePoint[] }
+  | null;
+
+const TOOL_KEYS: Record<string, Tool> = {
+  v: 'select',
+  r: 'rect',
+  p: 'polygon',
+  c: 'corridor',
+  d: 'pen',
+  s: 'stamp',
+  b: 'background',
+};
+
+const DRAG_THRESHOLD = 3;
+
+function begin(s: { moved: boolean }) {
+  if (!s.moved) {
+    s.moved = true;
+    useStore.getState().checkpoint();
+  }
+}
+
+function snapPt(p: Pt): Pt {
+  return useStore.getState().snap ? { x: snapValue(p.x), y: snapValue(p.y) } : p;
+}
+
+export function MapCanvas() {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const doc = useStore((s) => s.doc);
+  const view = useStore((s) => s.view);
+  const tool = useStore((s) => s.tool);
+  const selection = useStore((s) => s.selection);
+  const fitRequest = useStore((s) => s.fitRequest);
+  const penSize = useStore((s) => s.penSize);
+  const penColor = useStore((s) => s.penColor);
+
+  const [preview, setPreview] = useState<Preview>(null);
+  const [poly, setPoly] = useState<Pt[]>([]);
+  const [hover, setHover] = useState<Pt | null>(null);
+  const [panning, setPanning] = useState(false);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const session = useRef<Session | null>(null);
+  const lastDown = useRef({ t: 0, x: 0, y: 0 });
+  const polyRef = useRef(poly);
+  polyRef.current = poly;
+  const spaceRef = useRef(false);
+
+  const toWorld = useCallback((clientX: number, clientY: number): Pt => {
+    const r = svgRef.current!.getBoundingClientRect();
+    const v = useStore.getState().view;
+    return { x: (clientX - r.left - v.x) / v.zoom, y: (clientY - r.top - v.y) / v.zoom };
+  }, []);
+
+  const zoomAt = useCallback((sx: number, sy: number, factor: number) => {
+    const v = useStore.getState().view;
+    const zoom = clamp(v.zoom * factor, 0.1, 8);
+    const k = zoom / v.zoom;
+    useStore.getState().setView({ zoom, x: sx - (sx - v.x) * k, y: sy - (sy - v.y) * k });
+  }, []);
+
+  const finishPolygon = useCallback(() => {
+    const pts = polyRef.current.filter((p, i, arr) => i === 0 || dist(p, arr[i - 1]) > 2);
+    if (pts.length >= 3) addPolyRoom(pts);
+    setPoly([]);
+    setHover(null);
+  }, []);
+
+  // Fit the view to the content when asked.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || !fitRequest) return;
+    const b = docBounds(useStore.getState().doc);
+    const w = svg.clientWidth;
+    const h = svg.clientHeight;
+    if (!b) {
+      useStore.getState().setView({ x: w / 2, y: h / 2, zoom: 1 });
+      return;
+    }
+    const pad = 60;
+    const bw = Math.max(b.maxX - b.minX, 1);
+    const bh = Math.max(b.maxY - b.minY, 1);
+    const zoom = clamp(Math.min((w - pad * 2) / bw, (h - pad * 2) / bh), 0.1, 3);
+    useStore.getState().setView({
+      zoom,
+      x: w / 2 - ((b.minX + b.maxX) / 2) * zoom,
+      y: h / 2 - ((b.minY + b.maxY) / 2) * zoom,
+    });
+  }, [fitRequest]);
+
+  // Trackpad-friendly wheel: scroll pans, pinch / ctrl+wheel zooms. Background tool: wheel scales the image.
+  useEffect(() => {
+    const svg = svgRef.current!;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const st = useStore.getState();
+      const r = svg.getBoundingClientRect();
+      const sx = e.clientX - r.left;
+      const sy = e.clientY - r.top;
+      if (e.ctrlKey || e.metaKey) {
+        zoomAt(sx, sy, Math.exp(-e.deltaY * 0.01));
+        return;
+      }
+      const bg = st.doc.background;
+      if (st.tool === 'background' && bg && !bg.locked) {
+        const p = toWorld(e.clientX, e.clientY);
+        const k = Math.exp(-e.deltaY * 0.002);
+        const scale = clamp(bg.scale * k, 0.02, 20);
+        const kk = scale / bg.scale;
+        st.change(
+          (d) => {
+            if (!d.background) return;
+            d.background.scale = scale;
+            d.background.x = p.x - (p.x - bg.x) * kk;
+            d.background.y = p.y - (p.y - bg.y) * kk;
+          },
+          { key: 'bg-wheel' },
+        );
+        return;
+      }
+      st.setView({ ...st.view, x: st.view.x - e.deltaX, y: st.view.y - e.deltaY });
+    };
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
+  }, [toWorld, zoomAt]);
+
+  // Keyboard shortcuts.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      const typing = !!el.closest?.('input, textarea, select, [contenteditable="true"]');
+      const mod = e.metaKey || e.ctrlKey;
+      const st = useStore.getState();
+      const key = e.key.toLowerCase();
+
+      if (typing) {
+        if (e.key === 'Escape') el.blur();
+        return;
+      }
+      if (mod && key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) st.redo();
+        else st.undo();
+        return;
+      }
+      if (mod && key === 'y') {
+        e.preventDefault();
+        st.redo();
+        return;
+      }
+      if (mod && key === 'd') {
+        e.preventDefault();
+        duplicateSelection();
+        return;
+      }
+      if (mod || e.altKey) return;
+
+      if (e.key === ' ') {
+        e.preventDefault();
+        spaceRef.current = true;
+        setSpaceHeld(true);
+        return;
+      }
+
+      if (st.tool === 'polygon' && polyRef.current.length) {
+        if (e.key === 'Enter') return finishPolygon();
+        if (e.key === 'Escape') {
+          setPoly([]);
+          setHover(null);
+          return;
+        }
+        if (e.key === 'Backspace' || e.key === 'Delete') {
+          setPoly((p) => p.slice(0, -1));
+          return;
+        }
+      }
+
+      if (e.key === 'Escape') {
+        if (session.current) {
+          session.current = null;
+          setPreview(null);
+        } else st.select(null);
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        deleteSelection();
+        return;
+      }
+      if (e.key.startsWith('Arrow') && st.selection) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        nudgeSelection(dx, dy);
+        return;
+      }
+      const svg = svgRef.current;
+      if ((e.key === '+' || e.key === '=') && svg) return zoomAt(svg.clientWidth / 2, svg.clientHeight / 2, 1.25);
+      if (e.key === '-' && svg) return zoomAt(svg.clientWidth / 2, svg.clientHeight / 2, 0.8);
+      if (key === 'f') return st.requestFit();
+      if (key === 'g') return useStore.setState({ snap: !st.snap });
+      if (TOOL_KEYS[key]) {
+        setPoly([]);
+        setHover(null);
+        st.setTool(TOOL_KEYS[key]);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === ' ') {
+        spaceRef.current = false;
+        setSpaceHeld(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [finishPolygon, zoomAt]);
+
+  // Drop an unfinished polygon when switching tools.
+  useEffect(() => {
+    if (tool !== 'polygon') {
+      setPoly([]);
+      setHover(null);
+    }
+  }, [tool]);
+
+  const startPan = (e: React.PointerEvent) => {
+    session.current = { type: 'pan', cx: e.clientX, cy: e.clientY, view: useStore.getState().view };
+    setPanning(true);
+  };
+
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const st = useStore.getState();
+    const svg = svgRef.current!;
+    const now = performance.now();
+    const last = lastDown.current;
+    const isDouble = now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6;
+    lastDown.current = { t: isDouble ? 0 : now, x: e.clientX, y: e.clientY };
+
+    if (e.button !== 0 && e.button !== 1) return;
+    e.preventDefault();
+    svg.setPointerCapture(e.pointerId);
+    if (e.button === 1 || spaceRef.current) return startPan(e);
+
+    const target = e.target as Element;
+    const handleEl = target.closest('[data-handle]') as SVGElement | null;
+    const hitEl = target.closest('[data-kind]') as SVGElement | null;
+    const hitKind = hitEl?.dataset.kind;
+    const hitId = hitEl?.dataset.id;
+    const p = toWorld(e.clientX, e.clientY);
+    const { doc } = st;
+
+    switch (st.tool) {
+      case 'select': {
+        const sel = st.selection;
+        if (handleEl && sel) {
+          const h = handleEl.dataset.handle;
+          const index = Number(handleEl.dataset.index);
+          if (h === 'resize') {
+            const room = doc.rooms.find((r) => r.id === sel.id);
+            if (room?.shape === 'rect') {
+              session.current = { type: 'resize', id: sel.id, dir: handleEl.dataset.dir!, orig: room, moved: false };
+            }
+          } else if (h === 'vertex') {
+            if (e.altKey || isDouble) {
+              st.change((d) => {
+                const r = d.rooms.find((x) => x.id === sel.id);
+                if (r?.shape === 'polygon' && r.points.length > 3) r.points.splice(index, 1);
+              });
+            } else session.current = { type: 'vertex', id: sel.id, index, moved: false };
+          } else if (h === 'mid') {
+            st.change((d) => {
+              const r = d.rooms.find((x) => x.id === sel.id);
+              if (r?.shape === 'polygon') r.points.splice(index + 1, 0, snapPt(p));
+            });
+            session.current = { type: 'vertex', id: sel.id, index: index + 1, moved: true };
+          } else if (h === 'waypoint') {
+            if (e.altKey || isDouble) {
+              st.change((d) => {
+                d.corridors.find((x) => x.id === sel.id)?.waypoints.splice(index, 1);
+              });
+            } else session.current = { type: 'waypoint', id: sel.id, index, moved: false };
+          } else if (h === 'wmid') {
+            st.change((d) => {
+              d.corridors.find((x) => x.id === sel.id)?.waypoints.splice(index, 0, snapPt(p));
+            });
+            session.current = { type: 'waypoint', id: sel.id, index, moved: true };
+          } else if (h === 'rotate') {
+            session.current = { type: 'rotate', id: sel.id, moved: false };
+          } else if (h === 'scale') {
+            session.current = { type: 'scale', id: sel.id, moved: false };
+          }
+          return;
+        }
+        if (hitKind && hitKind !== 'background' && hitId) {
+          const kind = hitKind as SelKind;
+          const list: (Room | Stamp | Scribble | Corridor)[] = {
+            room: doc.rooms,
+            corridor: doc.corridors,
+            stamp: doc.stamps,
+            scribble: doc.scribbles,
+          }[kind];
+          const orig = list.find((x) => x.id === hitId);
+          if (!orig) return;
+          st.select({ kind, id: hitId });
+          if (isDouble && kind === 'room') useStore.setState({ focusName: hitId });
+          session.current = { type: 'move', kind, id: hitId, start: p, orig, moved: false };
+          return;
+        }
+        st.select(null);
+        return startPan(e);
+      }
+
+      case 'rect': {
+        const a = snapPt(p);
+        session.current = { type: 'rect', start: a };
+        setPreview({ type: 'rect', a, b: a });
+        return;
+      }
+
+      case 'polygon': {
+        const q = snapPt(p);
+        const pts = polyRef.current;
+        if (pts.length >= 3 && (isDouble || dist(q, pts[0]) * st.view.zoom < 10)) return finishPolygon();
+        if (isDouble) return;
+        setPoly([...pts, q]);
+        setHover(q);
+        return;
+      }
+
+      case 'corridor': {
+        const room = roomAt(doc, p);
+        if (!room) return;
+        session.current = { type: 'corridor', from: room.id };
+        setPreview({ type: 'corridor', from: labelPoint(room), to: p, target: null });
+        return;
+      }
+
+      case 'pen': {
+        const points: StrokePoint[] = [[p.x, p.y, e.pressure || 0.5]];
+        session.current = { type: 'pen', points };
+        setPreview({ type: 'pen', points });
+        return;
+      }
+
+      case 'stamp': {
+        const id = addStamp(st.stampKind, snapPt(p));
+        const stamp = useStore.getState().doc.stamps.find((s) => s.id === id)!;
+        // Keep dragging the freshly placed stamp; it was already recorded in history.
+        session.current = { type: 'move', kind: 'stamp', id, start: p, orig: stamp, moved: true };
+        return;
+      }
+
+      case 'background': {
+        const bg = doc.background;
+        if (bg && !bg.locked) session.current = { type: 'bg', start: p, orig: bg, moved: false };
+        else startPan(e);
+        return;
+      }
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const s = session.current;
+    const st = useStore.getState();
+    if (!s) {
+      if (st.tool === 'polygon' && polyRef.current.length) setHover(snapPt(toWorld(e.clientX, e.clientY)));
+      return;
+    }
+    const p = toWorld(e.clientX, e.clientY);
+
+    switch (s.type) {
+      case 'pan':
+        st.setView({ ...s.view, x: s.view.x + e.clientX - s.cx, y: s.view.y + e.clientY - s.cy });
+        return;
+
+      case 'move': {
+        let dx = p.x - s.start.x;
+        let dy = p.y - s.start.y;
+        if (!s.moved && Math.hypot(dx, dy) * st.view.zoom < DRAG_THRESHOLD) return;
+        begin(s);
+        if (st.snap) {
+          // Snap the item's anchor point, keeping the grab offset.
+          const o = s.orig;
+          const anchor: Pt =
+            s.kind === 'room'
+              ? roomOutline(o as Room)[0]
+              : s.kind === 'stamp'
+                ? (o as Stamp)
+                : s.kind === 'scribble'
+                  ? { x: (o as Scribble).points[0][0], y: (o as Scribble).points[0][1] }
+                  : ((o as Corridor).waypoints[0] ?? { x: 0, y: 0 });
+          dx = snapValue(anchor.x + dx) - anchor.x;
+          dy = snapValue(anchor.y + dy) - anchor.y;
+        }
+        const { kind, id, orig } = s;
+        st.change(
+          (d) => {
+            if (kind === 'room') {
+              const i = d.rooms.findIndex((r) => r.id === id);
+              if (i >= 0) d.rooms[i] = movedRoom(orig as Room, dx, dy);
+            } else if (kind === 'stamp') {
+              const t = d.stamps.find((x) => x.id === id);
+              const o = orig as Stamp;
+              if (t) {
+                t.x = o.x + dx;
+                t.y = o.y + dy;
+              }
+            } else if (kind === 'scribble') {
+              const t = d.scribbles.find((x) => x.id === id);
+              if (t) t.points = (orig as Scribble).points.map(([x, y, pr]) => [x + dx, y + dy, pr]);
+            } else {
+              const t = d.corridors.find((x) => x.id === id);
+              if (t) t.waypoints = (orig as Corridor).waypoints.map((q) => ({ x: q.x + dx, y: q.y + dy }));
+            }
+          },
+          { history: false },
+        );
+        return;
+      }
+
+      case 'resize': {
+        begin(s);
+        const next = resizeRect(s.orig, s.dir, snapPt(p));
+        st.change(
+          (d) => {
+            const i = d.rooms.findIndex((r) => r.id === s.id);
+            if (i >= 0) d.rooms[i] = next;
+          },
+          { history: false },
+        );
+        return;
+      }
+
+      case 'vertex': {
+        begin(s);
+        const q = snapPt(p);
+        st.change(
+          (d) => {
+            const r = d.rooms.find((x) => x.id === s.id);
+            if (r?.shape === 'polygon' && r.points[s.index]) r.points[s.index] = q;
+          },
+          { history: false },
+        );
+        return;
+      }
+
+      case 'waypoint': {
+        begin(s);
+        const q = snapPt(p);
+        st.change(
+          (d) => {
+            const c = d.corridors.find((x) => x.id === s.id);
+            if (c && c.waypoints[s.index]) c.waypoints[s.index] = q;
+          },
+          { history: false },
+        );
+        return;
+      }
+
+      case 'rotate': {
+        const stamp = st.doc.stamps.find((x) => x.id === s.id);
+        if (!stamp) return;
+        begin(s);
+        let deg = (Math.atan2(p.y - stamp.y, p.x - stamp.x) * 180) / Math.PI + 90;
+        if (!e.altKey) deg = Math.round(deg / 15) * 15;
+        deg = ((((deg + 180) % 360) + 360) % 360) - 180;
+        st.change(
+          (d) => {
+            const t = d.stamps.find((x) => x.id === s.id);
+            if (t) t.rotation = deg;
+          },
+          { history: false },
+        );
+        return;
+      }
+
+      case 'scale': {
+        const stamp = st.doc.stamps.find((x) => x.id === s.id);
+        if (!stamp) return;
+        begin(s);
+        const scale = clamp(Math.round((dist(p, stamp) / (STAMP_RADIUS * 1.15)) * 20) / 20, 0.25, 10);
+        st.change(
+          (d) => {
+            const t = d.stamps.find((x) => x.id === s.id);
+            if (t) t.scale = scale;
+          },
+          { history: false },
+        );
+        return;
+      }
+
+      case 'rect':
+        setPreview({ type: 'rect', a: s.start, b: snapPt(p) });
+        return;
+
+      case 'corridor': {
+        const from = st.doc.rooms.find((r) => r.id === s.from);
+        const target = roomAt(st.doc, p);
+        if (from) {
+          setPreview({
+            type: 'corridor',
+            from: labelPoint(from),
+            to: p,
+            target: target && target.id !== s.from ? labelPoint(target) : null,
+          });
+        }
+        return;
+      }
+
+      case 'pen': {
+        const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent];
+        for (const ev of events.length ? events : [e.nativeEvent]) {
+          const q = toWorld(ev.clientX, ev.clientY);
+          s.points.push([q.x, q.y, ev.pressure || 0.5]);
+        }
+        setPreview({ type: 'pen', points: [...s.points] });
+        return;
+      }
+
+      case 'bg': {
+        begin(s);
+        const dx = p.x - s.start.x;
+        const dy = p.y - s.start.y;
+        st.change(
+          (d) => {
+            if (d.background) {
+              d.background.x = s.orig.x + dx;
+              d.background.y = s.orig.y + dy;
+            }
+          },
+          { history: false },
+        );
+        return;
+      }
+    }
+  };
+
+  const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    const s = session.current;
+    session.current = null;
+    if (!s) return;
+    const st = useStore.getState();
+    const p = toWorld(e.clientX, e.clientY);
+    switch (s.type) {
+      case 'pan':
+        setPanning(false);
+        break;
+      case 'rect': {
+        const b = snapPt(p);
+        const x = Math.min(s.start.x, b.x);
+        const y = Math.min(s.start.y, b.y);
+        const w = Math.abs(b.x - s.start.x);
+        const h = Math.abs(b.y - s.start.y);
+        if (w >= 8 && h >= 8) addRectRoom(x, y, w, h);
+        setPreview(null);
+        break;
+      }
+      case 'corridor': {
+        const target = roomAt(st.doc, p);
+        if (target && target.id !== s.from) addCorridor(s.from, target.id);
+        setPreview(null);
+        break;
+      }
+      case 'pen':
+        if (s.points.length) addScribble(s.points, st.penSize, st.penColor);
+        setPreview(null);
+        break;
+    }
+  };
+
+  const onPointerCancel = () => {
+    if (session.current?.type === 'pan') setPanning(false);
+    session.current = null;
+    setPreview(null);
+  };
+
+  const cursor =
+    panning ? 'grabbing' : spaceHeld ? 'grab' : tool === 'select' ? 'default' : tool === 'background' ? 'move' : 'crosshair';
+  const z = view.zoom;
+
+  return (
+    <svg
+      ref={svgRef}
+      className="map-canvas"
+      style={{
+        cursor,
+        backgroundSize: `${20 * z}px ${20 * z}px`,
+        backgroundPosition: `${view.x}px ${view.y}px`,
+      }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <g transform={`translate(${view.x} ${view.y}) scale(${z})`}>
+        <MapLayers doc={doc} />
+
+        <SelectionOverlay doc={doc} selection={selection} zoom={z} interactive={tool === 'select'} />
+
+        {preview?.type === 'rect' && (
+          <rect
+            x={Math.min(preview.a.x, preview.b.x)}
+            y={Math.min(preview.a.y, preview.b.y)}
+            width={Math.abs(preview.b.x - preview.a.x)}
+            height={Math.abs(preview.b.y - preview.a.y)}
+            fill={doc.settings.paperColor}
+            fillOpacity={0.75}
+            stroke="#1f6feb"
+            strokeWidth={1.5 / z}
+            strokeDasharray={`${5 / z} ${3.5 / z}`}
+            pointerEvents="none"
+          />
+        )}
+
+        {preview?.type === 'corridor' && (
+          <path
+            d={polylinePath([preview.from, preview.target ?? preview.to])}
+            stroke={doc.settings.paperColor}
+            strokeOpacity={0.8}
+            strokeWidth={doc.settings.corridorWidth}
+            fill="none"
+            pointerEvents="none"
+            style={{ filter: 'drop-shadow(0 0 1px #1f6feb)' }}
+          />
+        )}
+
+        {preview?.type === 'pen' && (
+          <path d={scribblePath(preview.points, penSize, false)} fill={penColor} pointerEvents="none" />
+        )}
+
+        {tool === 'polygon' && poly.length > 0 && (
+          <g pointerEvents="none">
+            <path
+              d={polylinePath(hover ? [...poly, hover] : poly)}
+              fill={doc.settings.paperColor}
+              fillOpacity={0.6}
+              stroke="#1f6feb"
+              strokeWidth={1.5 / z}
+              strokeDasharray={`${5 / z} ${3.5 / z}`}
+            />
+            {poly.map((q, i) => (
+              <circle
+                key={i}
+                cx={q.x}
+                cy={q.y}
+                r={(i === 0 ? 6 : 3.5) / z}
+                fill={i === 0 ? '#fff' : '#1f6feb'}
+                stroke="#1f6feb"
+                strokeWidth={1.5 / z}
+              />
+            ))}
+          </g>
+        )}
+      </g>
+    </svg>
+  );
+}

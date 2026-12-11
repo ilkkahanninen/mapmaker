@@ -1,0 +1,107 @@
+@media print {
+  :root,
+  body,
+  #root {
+    height: auto;
+    background: #fff;
+  }
+  .app {
+    display: none !important;
+  }
+  .print-root {
+    display: block;
+    color: #1d1a17;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 10pt;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-map-page {
+    display: flex;
+    flex-direction: column;
+    break-after: page;
+    overflow: hidden;
+  }
+  .print-header {
+    text-align: center;
+    margin-bottom: 6mm;
+  }
+  .print-header h1 {
+    font-family: 'Fraunces Variable', Georgia, serif;
+    font-weight: 700;
+    font-size: 34pt;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+    margin: 0 0 3mm;
+  }
+  .print-header .intro {
+    font-style: italic;
+    max-width: 120mm;
+    margin: 0 auto;
+  }
+  .print-map {
+    flex: 1;
+    min-height: 0;
+  }
+  .print-map svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .print-key {
+    column-count: 2;
+    column-gap: 9mm;
+  }
+  .key-entry {
+    margin-bottom: 5mm;
+    /* Keep short entries in one column; Chrome still splits ones taller than a column. */
+    break-inside: avoid;
+  }
+  .key-entry h2 {
+    font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+    font-weight: 600;
+    font-size: 14pt;
+    margin: 0 0 1.5mm;
+    padding-bottom: 1mm;
+    border-bottom: 0.4pt solid #1d1a17;
+    break-after: avoid;
+  }
+  .key-num {
+    font-family: 'Courier Prime', 'Courier New', monospace;
+    font-weight: 700;
+  }
+  .key-entry .md {
+    line-height: 1.4;
+  }
+  .key-entry .md p {
+    margin: 0 0 1.5mm;
+  }
+  .key-entry .md ul,
+  .key-entry .md ol {
+    margin: 0 0 1.5mm;
+    padding-left: 4mm;
+  }
+  .key-entry .links {
+    list-style: none;
+    margin: 1.5mm 0 0;
+    padding: 0;
+    break-inside: avoid;
+  }
+  .key-entry .links li {
+    margin: 0.4mm 0;
+  }
+  .key-entry .links .arrow {
+    display: inline-block;
+    width: 4.5mm;
+    font-family: system-ui, sans-serif;
+  }
+  .key-entry .links .ref {
+    text-decoration: underline;
+    text-underline-offset: 1.5pt;
+  }
+  .key-entry .links .via {
+    font-style: italic;
+  }
+}
