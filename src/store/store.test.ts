@@ -19,6 +19,9 @@ import {
   removeAdversary,
   removeEventTable,
   removeLevelLink,
+  setCorridorDoor,
+  setCorridorOneWay,
+  setCorridorStairs,
   setEventTableDie,
   updateAdversary,
   updateEventEntry,
@@ -300,5 +303,32 @@ describe('event tables', () => {
     st().setLevel(l1);
     expect(tables()).toHaveLength(1);
     expect(st().doc.levels[1].eventTables).toHaveLength(2);
+  });
+});
+
+describe('corridor features', () => {
+  it('start off, and doors, stairs and one-way can be set on either end', () => {
+    const a = addRectRoom(0, 0, 50, 50);
+    const b = addRectRoom(100, 0, 50, 50);
+    const c = addCorridor(a, b)!;
+    const get = () => level().corridors.find((x) => x.id === c)!;
+    expect(get()).toMatchObject({ doors: [], stairsTop: null, oneWayTo: null });
+    setCorridorDoor(c, b, true);
+    setCorridorDoor(c, a, true);
+    expect(get().doors).toEqual([a, b]);
+    setCorridorDoor(c, b, false);
+    expect(get().doors).toEqual([a]);
+    setCorridorDoor(c, 'elsewhere', true);
+    expect(get().doors).toEqual([a]);
+    setCorridorStairs(c, b);
+    setCorridorOneWay(c, a);
+    expect(get()).toMatchObject({ stairsTop: b, oneWayTo: a });
+    setCorridorStairs(c, 'elsewhere');
+    expect(get().stairsTop).toBe(b);
+    setCorridorStairs(c, null);
+    setCorridorOneWay(c, null);
+    expect(get()).toMatchObject({ stairsTop: null, oneWayTo: null });
+    st().undo();
+    expect(get().oneWayTo).toBe(a);
   });
 });

@@ -1,3 +1,4 @@
+import { corridorDoors, corridorFeatures, corridorGeometry } from './corridor';
 import { direction8, labelPoint } from './geometry';
 import type { Corridor, Level, MapDoc, Pt, Room } from './types';
 
@@ -65,6 +66,15 @@ export interface RoomLink {
   number: number;
   arrow: string;
   label: string;
+  /** Corridor features seen from this room, e.g. "door", "stairs up", "one-way out". */
+  features: string[];
+}
+
+/** Doors as drawn: a short corridor's two doors are joined into one. */
+function drawnDoors(level: Level, c: Corridor): number {
+  if (c.doors.length < 2) return c.doors.length;
+  const g = corridorGeometry(level, c);
+  return g ? Math.max(1, corridorDoors(c, g).length) : c.doors.length;
 }
 
 export const LEVEL_DOWN = '⇊';
@@ -101,6 +111,7 @@ export function roomLinks(doc: MapDoc, roomId: string): RoomLink[] {
       number: other.number,
       arrow: direction8(origin, toward ?? labelPoint(other.room)),
       label: c.label,
+      features: corridorFeatures(c, otherId, drawnDoors(self.level, c)),
     });
   }
 
@@ -116,6 +127,7 @@ export function roomLinks(doc: MapDoc, roomId: string): RoomLink[] {
       number: other.number,
       arrow: other.levelIndex > self.levelIndex ? LEVEL_DOWN : LEVEL_UP,
       label: l.label,
+      features: [],
     });
   }
 

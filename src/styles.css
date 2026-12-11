@@ -423,6 +423,21 @@ textarea {
   align-items: center;
   gap: 6px;
 }
+.feature-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+.feature-row .check {
+  flex: none;
+  white-space: nowrap;
+}
+.feature-row select {
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .actions {
   display: flex;
   flex-wrap: wrap;

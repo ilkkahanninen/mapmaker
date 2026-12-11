@@ -30,6 +30,9 @@ import {
   removeEventTable,
   removeLevelLink,
   setBackground,
+  setCorridorDoor,
+  setCorridorOneWay,
+  setCorridorStairs,
   setEventTableDie,
   setRoomNumber,
   updateAdversary,
@@ -100,7 +103,7 @@ export function LinkList({
     <ul className="links">
       {links.map((l) => {
         const levelName = l.kind === 'level' ? levelLabel(doc, l.level) : '';
-        const via = [levelName, l.label].filter(Boolean).join(' · ');
+        const via = [levelName, l.label, ...l.features].filter(Boolean).join(' · ');
         return (
           <li key={l.id} className={l.kind}>
             <span className="arrow" title={l.kind === 'level' ? 'To another level' : undefined}>
@@ -373,11 +376,14 @@ function CorridorPanel({ doc, corridor }: { doc: MapDoc; corridor: Corridor }) {
       },
       { key },
     );
+  const a = roomNumber(doc, corridor.from);
+  const b = roomNumber(doc, corridor.to);
+  const arrow = !corridor.oneWayTo ? '↔' : corridor.oneWayTo === corridor.to ? '→' : '←';
   return (
     <>
       <div className="panel-head">
         <h2>
-          Corridor {roomNumber(doc, corridor.from)} ↔ {roomNumber(doc, corridor.to)}
+          Corridor {a} {arrow} {b}
         </h2>
       </div>
       <label className="field">
@@ -402,6 +408,7 @@ function CorridorPanel({ doc, corridor }: { doc: MapDoc; corridor: Corridor }) {
       <p className="muted small">
         Drag the round handles to bend the corridor. Double-click or Alt-click a bend to remove it.
       </p>
+      <CorridorFeatures doc={doc} corridor={corridor} />
       <div className="actions">
         {corridor.waypoints.length > 0 && <button onClick={() => edit((c) => (c.waypoints = []))}>Straighten</button>}
         <button className="danger" onClick={deleteSelection}>
@@ -409,6 +416,61 @@ function CorridorPanel({ doc, corridor }: { doc: MapDoc; corridor: Corridor }) {
         </button>
       </div>
     </>
+  );
+}
+
+/** Doors at either end, stairs and one-way passage: drawn on the map and listed in the key. */
+function CorridorFeatures({ doc, corridor: c }: { doc: MapDoc; corridor: Corridor }) {
+  const index = roomIndex(doc);
+  const title = (id: string) => {
+    const info = index.get(id);
+    return info ? roomTitle(doc, info.room) : '?';
+  };
+  const a = roomNumber(doc, c.from);
+  const b = roomNumber(doc, c.to);
+  return (
+    <section className="section corridor-features">
+      <h3>Features</h3>
+      {[c.from, c.to].map((end) => (
+        <label key={end} className="check">
+          <input type="checkbox" checked={c.doors.includes(end)} onChange={(e) => setCorridorDoor(c.id, end, e.target.checked)} />
+          Door at {title(end)}
+        </label>
+      ))}
+      <div className="feature-row">
+        <label className="check">
+          <input type="checkbox" checked={!!c.stairsTop} onChange={(e) => setCorridorStairs(c.id, e.target.checked ? c.to : null)} />
+          Stairs
+        </label>
+        {c.stairsTop && (
+          <select value={c.stairsTop} aria-label="Stairs direction" onChange={(e) => setCorridorStairs(c.id, e.target.value)}>
+            <option value={c.to}>
+              Up from {a} to {b}
+            </option>
+            <option value={c.from}>
+              Down from {a} to {b}
+            </option>
+          </select>
+        )}
+      </div>
+      <div className="feature-row">
+        <label className="check">
+          <input type="checkbox" checked={!!c.oneWayTo} onChange={(e) => setCorridorOneWay(c.id, e.target.checked ? c.to : null)} />
+          One-way
+        </label>
+        {c.oneWayTo && (
+          <select value={c.oneWayTo} aria-label="One-way direction" onChange={(e) => setCorridorOneWay(c.id, e.target.value)}>
+            <option value={c.to}>
+              Only {a} → {b}
+            </option>
+            <option value={c.from}>
+              Only {b} → {a}
+            </option>
+          </select>
+        )}
+      </div>
+      <p className="muted small">Doors sit where the corridor meets the room. Features are listed with the links in the key.</p>
+    </section>
   );
 }
 

@@ -121,12 +121,56 @@ export function addCorridor(from: string, to: string): string | null {
   const s = st();
   if (from === to || corridorExists(currentLevel(s), from, to)) return null;
   const id = newId();
-  const corridor: Corridor = { id, from, to, width: s.doc.settings.corridorWidth, waypoints: [], label: '' };
+  const corridor: Corridor = {
+    id,
+    from,
+    to,
+    width: s.doc.settings.corridorWidth,
+    waypoints: [],
+    label: '',
+    doors: [],
+    stairsTop: null,
+    oneWayTo: null,
+  };
   s.changeLevel((l) => {
     l.corridors.push(corridor);
   });
   s.select({ kind: 'corridor', id });
   return id;
+}
+
+// ---------- Corridor features (on the current level) ----------
+
+function editCorridor(id: string, fn: (c: Draft<Corridor>) => void) {
+  st().changeLevel((l) => {
+    const c = l.corridors.find((x) => x.id === id);
+    if (c) fn(c);
+  });
+}
+
+/** Put a door where the corridor meets one of its rooms, or take it away. */
+export function setCorridorDoor(id: string, roomId: string, on: boolean) {
+  editCorridor(id, (c) => {
+    if (roomId !== c.from && roomId !== c.to) return;
+    const ends = new Set(c.doors);
+    if (on) ends.add(roomId);
+    else ends.delete(roomId);
+    c.doors = [c.from, c.to].filter((r) => ends.has(r));
+  });
+}
+
+/** Stairs with the given room at the top, or none (null). */
+export function setCorridorStairs(id: string, top: string | null) {
+  editCorridor(id, (c) => {
+    if (top === null || top === c.from || top === c.to) c.stairsTop = top;
+  });
+}
+
+/** Make the corridor lead only to the given room, or both ways again (null). */
+export function setCorridorOneWay(id: string, to: string | null) {
+  editCorridor(id, (c) => {
+    if (to === null || to === c.from || to === c.to) c.oneWayTo = to;
+  });
 }
 
 export function addStamp(kind: StampKind, p: Pt): string {

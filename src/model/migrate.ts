@@ -52,6 +52,25 @@ function normalizeRoom(raw: Room): Room {
   };
 }
 
+/** Corridors saved before doors, stairs and one-way passages existed get none of them. */
+function normalizeCorridor(raw: Partial<Corridor>): Corridor {
+  const from = str(raw.from);
+  const to = str(raw.to);
+  const end = (v: unknown) => (v === from || v === to ? (v as string) : null);
+  const doors = arr(raw.doors as string[] | undefined);
+  return {
+    id: str(raw.id) || newId(),
+    from,
+    to,
+    width: typeof raw.width === 'number' && raw.width > 0 ? raw.width : DEFAULT_SETTINGS.corridorWidth,
+    waypoints: arr(raw.waypoints),
+    label: str(raw.label),
+    doors: [...new Set([from, to])].filter((id) => doors.includes(id)),
+    stairsTop: end(raw.stairsTop),
+    oneWayTo: end(raw.oneWayTo),
+  };
+}
+
 function normalizeEventTable(raw: Partial<EventTable>): EventTable {
   const die = (EVENT_DICE as readonly number[]).includes(raw.die as number) ? (raw.die as number) : 6;
   return {
@@ -69,7 +88,7 @@ function normalizeLevel(raw: Partial<Level>): Level {
     name: typeof raw.name === 'string' ? raw.name : '',
     intro: typeof raw.intro === 'string' ? raw.intro : '',
     rooms: arr(raw.rooms).map(normalizeRoom),
-    corridors: arr(raw.corridors),
+    corridors: arr(raw.corridors).map(normalizeCorridor),
     scribbles: arr(raw.scribbles),
     stamps: arr(raw.stamps).filter((s) => (STAMP_KINDS as readonly string[]).includes(s.kind)),
     background: raw.background ?? null,

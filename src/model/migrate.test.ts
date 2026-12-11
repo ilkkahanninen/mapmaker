@@ -85,6 +85,25 @@ describe('normalizeDoc', () => {
     expect(t2.entries).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
   });
 
+  it('gives older corridors no features and drops features that point at other rooms', () => {
+    const doc = normalizeDoc({
+      version: 2,
+      levels: [
+        {
+          id: 'l1',
+          rooms: [rect('a'), rect('b')],
+          corridors: [
+            { id: 'old', from: 'a', to: 'b', width: 20, waypoints: [], label: '' },
+            { id: 'new', from: 'a', to: 'b', width: 20, waypoints: [], label: '', doors: ['b', 'zz', 'a', 'b'], stairsTop: 'zz', oneWayTo: 'a' },
+          ],
+        },
+      ],
+    });
+    const [old, saved] = doc.levels[0].corridors;
+    expect(old).toMatchObject({ doors: [], stairsTop: null, oneWayTo: null });
+    expect(saved).toMatchObject({ doors: ['a', 'b'], stairsTop: null, oneWayTo: 'a' });
+  });
+
   it('always has at least one level', () => {
     expect(normalizeDoc({ version: 2, levels: [] }).levels).toHaveLength(1);
   });

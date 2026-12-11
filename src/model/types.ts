@@ -43,6 +43,12 @@ export interface Corridor {
   /** Bend points between the two room centres. */
   waypoints: Pt[];
   label: string;
+  /** Rooms (from and/or to) the corridor enters through a door, drawn where it meets the wall. */
+  doors: string[];
+  /** Stairs along the corridor: the room at their top (from or to), or null for none. */
+  stairsTop: string | null;
+  /** One-way passage: the room it leads to (from or to), or null for both ways. */
+  oneWayTo: string | null;
 }
 
 /** [x, y, pressure] */

@@ -23,9 +23,9 @@ function sample(): MapDoc {
   const l1 = doc.levels[0];
   l1.rooms = [room('a', 0, 0, 'The Pit'), room('b', 200, 0, 'Alcove'), room('c', 0, 200)];
   l1.corridors = [
-    { id: 'ab', from: 'a', to: 'b', width: 20, waypoints: [], label: 'Crawlway' },
+    { id: 'ab', from: 'a', to: 'b', width: 20, waypoints: [], label: 'Crawlway', doors: [], stairsTop: null, oneWayTo: null },
     // Leaves c going right before turning up to a.
-    { id: 'ca', from: 'c', to: 'a', width: 20, waypoints: [{ x: 120, y: 220 }, { x: 120, y: 20 }], label: '' },
+    { id: 'ca', from: 'c', to: 'a', width: 20, waypoints: [{ x: 120, y: 220 }, { x: 120, y: 20 }], label: '', doors: [], stairsTop: null, oneWayTo: null },
   ];
   const l2 = createLevel('The Undercroft');
   l2.rooms = [room('d', 0, 0, 'Cellar'), room('e', 200, 0)];
@@ -108,5 +108,35 @@ describe('roomLinks', () => {
     expect(levelLinkArrows(doc, 'a')).toBe('⇊');
     expect(levelLinkArrows(doc, 'd')).toBe('⇈⇊');
     expect(levelLinkArrows(doc, 'b')).toBe('');
+  });
+});
+
+describe('corridor features in the key', () => {
+  it('describe doors, stairs and one-way passages from each room', () => {
+    const doc = sample();
+    const ab = doc.levels[0].corridors[0];
+    ab.doors = ['b'];
+    ab.stairsTop = 'b';
+    ab.oneWayTo = 'a';
+    const fromA = roomLinks(doc, 'a').find((l) => l.id === 'ab')!;
+    const fromB = roomLinks(doc, 'b').find((l) => l.id === 'ab')!;
+    expect(fromA.features).toEqual(['door', 'stairs up', 'one-way in']);
+    expect(fromB.features).toEqual(['door', 'stairs down', 'one-way out']);
+    ab.doors = ['a', 'b'];
+    expect(roomLinks({ ...doc }, 'a').find((l) => l.id === 'ab')!.features[0]).toBe('doors');
+  });
+
+  it('say "door" when a short corridor shows only one of its two doors', () => {
+    const doc = sample();
+    (doc.levels[0].rooms[1] as RectRoom).x = 44; // Alcove right next to The Pit (a is 40 wide)
+    doc.levels[0].corridors[0].doors = ['a', 'b'];
+    expect(roomLinks(doc, 'a').find((l) => l.id === 'ab')!.features).toEqual(['door']);
+    (doc.levels[0].rooms[1] as RectRoom).x = 80;
+    expect(roomLinks({ ...doc }, 'a').find((l) => l.id === 'ab')!.features).toEqual(['doors']);
+  });
+
+  it('are empty for plain corridors and links to other levels', () => {
+    const doc = sample();
+    for (const l of roomLinks(doc, 'a')) expect(l.features).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { memo, useId, useMemo } from 'react';
-import { labelPoint, polygonPath, polylinePath } from '../model/geometry';
-import { corridorPoints } from '../model/links';
+import { clamp, labelPoint, polygonPath, polylinePath } from '../model/geometry';
+import { corridorDoors, corridorGeometry, oneWayArrow, stairSteps, type DoorPlacement } from '../model/corridor';
 import type { Level, Room, Scribble, Settings, Stamp } from '../model/types';
 import { STAMPS } from '../stamps/library';
 import { scribblePath } from './strokes';
@@ -31,10 +31,50 @@ const StampShape = memo(function StampShape({ stamp, ink, paper }: { stamp: Stam
   );
 });
 
+/** A plank door, like the Door stamp, stretched to cover the corridor's gap in the wall. */
+function CorridorDoor({ door, ink, paper }: { door: DoorPlacement; ink: string; paper: string }) {
+  const l = door.length / 2;
+  const t = door.thickness / 2;
+  const planks = Math.max(1, Math.round(door.length / 4.4) - 1);
+  let d = '';
+  for (let k = 1; k <= planks; k++) {
+    const x = -l + (k * door.length) / (planks + 1);
+    d += `M${x.toFixed(2)} ${(-t + 0.3).toFixed(2)} V${(t - 0.3).toFixed(2)} `;
+  }
+  return (
+    <g transform={`translate(${door.x} ${door.y}) rotate(${door.angle})`} stroke={ink} strokeLinejoin="round" data-feature="door">
+      <path d={`M${-l} ${-t} L${l + 0.2} ${-t + 0.2} L${l} ${t} L${-l - 0.1} ${t - 0.2} Z`} fill={paper} strokeWidth={1.8} />
+      <path d={d} strokeWidth={0.9} strokeLinecap="round" fill="none" />
+    </g>
+  );
+}
+
 const ScribbleShape = memo(function ScribbleShape({ scribble }: { scribble: Scribble }) {
   const d = useMemo(() => scribblePath(scribble.points, scribble.size), [scribble.points, scribble.size]);
   return <path d={d} fill={scribble.color} data-kind="scribble" data-id={scribble.id} />;
 });
+
+/** One-way arrow with a paper halo, so it reads on top of stairs too. */
+function OneWayArrow({
+  arrow,
+  width,
+  ink,
+  paper,
+}: {
+  arrow: { x: number; y: number; angle: number };
+  width: number;
+  ink: string;
+  paper: string;
+}) {
+  const k = clamp(width * 0.4, 5, 14);
+  const d = `M${-k} 0 H${k} M${k * 0.3} ${-k * 0.6} L${k} 0 L${k * 0.3} ${k * 0.6}`;
+  return (
+    <g transform={`translate(${arrow.x} ${arrow.y}) rotate(${arrow.angle})`} strokeLinejoin="round" data-feature="one-way">
+      <path d={d} stroke={paper} strokeWidth={5} />
+      <path d={d} stroke={ink} strokeWidth={1.8} />
+    </g>
+  );
+}
 
 /**
  * Renders one level of the map. Shared by the editor canvas and the print view.
@@ -45,10 +85,14 @@ export function MapLayers({ level, settings, firstNumber }: { level: Level; sett
   const corridors = useMemo(
     () =>
       level.corridors.flatMap((c) => {
-        const pts = corridorPoints(level, c);
-        return pts ? [{ c, d: polylinePath(pts) }] : [];
+        const g = corridorGeometry(level, c);
+        if (!g) return [];
+        const doors = corridorDoors(c, g);
+        const steps = c.stairsTop ? stairSteps(g.visible, c.width, c.stairsTop === c.to) : [];
+        const arrow = c.oneWayTo ? oneWayArrow(g.visible, c.oneWayTo === c.to) : null;
+        return [{ c, d: polylinePath(g.pts), doors, steps, arrow }];
       }),
-    // corridorPoints only reads rooms and corridors
+    // corridorGeometry only reads rooms and corridors
     [level.corridors, level.rooms],
   );
   const bg = level.background;
@@ -100,9 +144,35 @@ export function MapLayers({ level, settings, firstNumber }: { level: Level; sett
             data-id={c.id}
           />
         ))}
+        {corridors.map(({ c, steps, arrow }) =>
+          steps.length || arrow ? (
+            <g key={`f${c.id}`} data-kind="corridor" data-id={c.id} stroke={inkColor} fill="none" strokeLinecap="round">
+              {steps.length > 0 && (
+                <path
+                  d={steps.map(([a, b]) => `M${a.x.toFixed(2)} ${a.y.toFixed(2)} L${b.x.toFixed(2)} ${b.y.toFixed(2)}`).join(' ')}
+                  strokeWidth={1.1}
+                  data-feature="stairs"
+                />
+              )}
+              {arrow && <OneWayArrow arrow={arrow} width={c.width} ink={inkColor} paper={paperColor} />}
+            </g>
+          ) : null,
+        )}
         {level.rooms.map((r) => (
           <RoomShape key={r.id} room={r} paper={paperColor} />
         ))}
+      </g>
+
+      <g>
+        {corridors.map(({ c, doors }) =>
+          doors.length ? (
+            <g key={`d${c.id}`} data-kind="corridor" data-id={c.id}>
+              {doors.map((door, i) => (
+                <CorridorDoor key={i} door={door} ink={inkColor} paper={paperColor} />
+              ))}
+            </g>
+          ) : null,
+        )}
       </g>
 
       <g>
