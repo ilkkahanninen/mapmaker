@@ -413,6 +413,33 @@ export function removeAdversary(roomId: string, adversaryId: string) {
   });
 }
 
+/** Move an adversary to another room, after the adversaries already there. */
+export function transferAdversary(fromRoomId: string, adversaryId: string, toRoomId: string) {
+  if (fromRoomId === toRoomId) return;
+  st().change((d) => {
+    const from = findRoomDraft(d, fromRoomId);
+    const to = findRoomDraft(d, toRoomId);
+    const i = from?.adversaries.findIndex((x) => x.id === adversaryId) ?? -1;
+    if (!from || !to || i < 0) return;
+    const [a] = from.adversaries.splice(i, 1);
+    to.adversaries.push(a);
+  });
+}
+
+/** Copy an adversary within its room, right after it. Returns the copy's id. */
+export function duplicateAdversary(roomId: string, adversaryId: string): string | null {
+  const id = newId();
+  let done = false;
+  st().change((d) => {
+    const r = findRoomDraft(d, roomId);
+    const i = r?.adversaries.findIndex((x) => x.id === adversaryId) ?? -1;
+    if (!r || i < 0) return;
+    r.adversaries.splice(i + 1, 0, { ...r.adversaries[i], id });
+    done = true;
+  });
+  return done ? id : null;
+}
+
 export function moveAdversary(roomId: string, adversaryId: string, delta: number) {
   st().change((d) => {
     const r = findRoomDraft(d, roomId);

@@ -5,6 +5,8 @@ import {
   addAdversary,
   addCorridor,
   addPolyRoom,
+  duplicateAdversary,
+  transferAdversary,
   centreCorridorEnds,
   deletePolygonPoint,
   removeCorridorBend,
@@ -525,5 +527,27 @@ describe('context menu commands', () => {
     ]);
     deletePolygonPoint(id, 0);
     expect(pts()).toHaveLength(3);
+  });
+});
+
+describe('adversaries between rooms', () => {
+  it('move to another room in one undo step, and copy within their room', () => {
+    const a = addRectRoom(0, 0, 40, 40);
+    const b = addRectRoom(100, 0, 40, 40);
+    const x = addAdversary(a);
+    const y = addAdversary(a);
+    updateAdversary(a, x, { name: 'Brine Rat' });
+    const ids = (r: string) => level().rooms.find((k) => k.id === r)!.adversaries.map((v) => v.id);
+    transferAdversary(a, x, b);
+    expect(ids(a)).toEqual([y]);
+    expect(ids(b)).toEqual([x]);
+    st().undo();
+    expect(ids(a)).toEqual([x, y]);
+    expect(ids(b)).toEqual([]);
+    const copy = duplicateAdversary(a, x)!;
+    expect(ids(a)).toEqual([x, copy, y]);
+    expect(level().rooms.find((k) => k.id === a)!.adversaries[1].name).toBe('Brine Rat');
+    transferAdversary(a, x, a);
+    expect(ids(a)).toEqual([x, copy, y]);
   });
 });

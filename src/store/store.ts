@@ -17,6 +17,7 @@ export type MenuTarget =
   | { kind: 'vertex'; id: string; index: number }
   | { kind: 'waypoint'; id: string; index: number }
   | { kind: 'end'; id: string; end: 'from' | 'to' }
+  | { kind: 'adversary'; roomId: string; id: string }
   | { kind: 'map' }
   | { kind: 'level'; id: string }
   /** The top bar's dropdowns. */

@@ -7,7 +7,9 @@ import {
   deleteLevel,
   deletePolygonPoint,
   deleteSelection,
+  duplicateAdversary,
   duplicateSelection,
+  removeAdversary,
   removeCorridorBend,
   restackStamp,
   setBackground,
@@ -158,6 +160,14 @@ export function menuEntries(target: MenuTarget): MenuEntry[] {
         ...deleteLevelItem(level.id),
       ]);
     }
+    case 'adversary':
+      return level.rooms.find((r) => r.id === target.roomId)?.adversaries.some((a) => a.id === target.id)
+        ? [
+            { label: 'Duplicate', run: () => duplicateAdversary(target.roomId, target.id) },
+            SEP,
+            { label: 'Delete adversary', danger: true, run: () => removeAdversary(target.roomId, target.id) },
+          ]
+        : [];
     case 'level':
       return tidy(deleteLevelItem(target.id));
     case 'file':

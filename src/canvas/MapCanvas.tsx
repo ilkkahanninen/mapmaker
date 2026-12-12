@@ -6,6 +6,7 @@ import {
   labelPoint,
   levelBounds,
   movedRoom,
+  polygonPath,
   polylinePath,
   resizeRect,
   roomAt,
@@ -27,7 +28,9 @@ import {
   removeCorridorBend,
   restackStamp,
   setCorridorEnd,
+  transferAdversary,
 } from '../store/actions';
+import { adversaryInitial, roomMarkers } from '../model/markers';
 import { LONG_TAP_MS, openContextMenu } from '../ui/ContextMenu';
 import { displayArrow, firstNumber, LEVEL_DOWN, LEVEL_UP, levelLinkArrows } from '../model/links';
 import { noticeAnchor, roomNotices } from '../model/notices';
@@ -58,7 +61,8 @@ type Session =
   | { type: 'rect'; start: Pt }
   | { type: 'corridor'; from: string }
   | { type: 'pen'; points: StrokePoint[] }
-  | { type: 'bg'; start: Pt; orig: Background; moved: boolean };
+  | { type: 'bg'; start: Pt; orig: Background; moved: boolean }
+  | { type: 'adversary'; roomId: string; id: string; start: Pt; moved: boolean };
 
 type Preview =
   | { type: 'rect'; a: Pt; b: Pt }
@@ -109,6 +113,10 @@ export function MapCanvas() {
   const [spaceHeld, setSpaceHeld] = useState(false);
   /** Room whose notice mark is hovered, for the tooltip. */
   const [noticeRoom, setNoticeRoom] = useState<string | null>(null);
+  /** Adversary token under the pointer, for its name. */
+  const [advTip, setAdvTip] = useState<{ roomId: string; id: string } | null>(null);
+  /** An adversary being dragged to another room: where it is and the room it would go to. */
+  const [advDrag, setAdvDrag] = useState<{ roomId: string; id: string; x: number; y: number; over: string | null } | null>(null);
   const session = useRef<Session | null>(null);
   const lastDown = useRef({ t: 0, x: 0, y: 0 });
   const lastPointerType = useRef('mouse');
@@ -258,6 +266,7 @@ export function MapCanvas() {
         if (session.current) {
           session.current = null;
           setPreview(null);
+          setAdvDrag(null);
         } else st.select(null);
         return;
       }
@@ -332,6 +341,9 @@ export function MapCanvas() {
       else if (h === 'waypoint') target = { kind: 'waypoint', id: sel.id, index };
       else if (h === 'end') target = { kind: 'end', id: sel.id, end: index === 0 ? 'from' : 'to' };
       else target = sel;
+    } else if (hitEl?.dataset.kind === 'adversary' && hitEl.dataset.id && hitEl.dataset.room) {
+      target = { kind: 'adversary', roomId: hitEl.dataset.room, id: hitEl.dataset.id };
+      st.select({ kind: 'room', id: hitEl.dataset.room });
     } else if (hitEl && hitEl.dataset.kind !== 'background' && hitEl.dataset.id) {
       target = { kind: hitEl.dataset.kind as SelKind, id: hitEl.dataset.id };
       st.select(target);
@@ -339,6 +351,7 @@ export function MapCanvas() {
       st.select(null);
       target = { kind: 'map' };
     }
+    setAdvTip(null);
     openContextMenu(x, y, target);
   };
 
@@ -396,6 +409,7 @@ export function MapCanvas() {
           if (session.current?.type === 'pan') setPanning(false);
           session.current = null;
           setPreview(null);
+          setAdvDrag(null);
           openMenuAt(x, y, target);
         }, LONG_TAP_MS),
       };
@@ -438,6 +452,12 @@ export function MapCanvas() {
           } else if (h === 'scale') {
             session.current = { type: 'scale', id: sel.id, moved: false };
           }
+          return;
+        }
+        // An adversary token: click to show it in its room's panel, drag it to another room.
+        if (hitKind === 'adversary' && hitId && hitEl?.dataset.room) {
+          session.current = { type: 'adversary', roomId: hitEl.dataset.room, id: hitId, start: p, moved: false };
+          setAdvTip(null);
           return;
         }
         if (hitKind && hitKind !== 'background' && hitId) {
@@ -524,6 +544,14 @@ export function MapCanvas() {
       case 'pan':
         st.setView({ ...s.view, x: s.view.x + e.clientX - s.cx, y: s.view.y + e.clientY - s.cy });
         return;
+
+      case 'adversary': {
+        if (!s.moved && dist(p, s.start) * st.view.zoom < DRAG_THRESHOLD) return;
+        s.moved = true;
+        const over = roomAt(currentLevel(st), p);
+        setAdvDrag({ roomId: s.roomId, id: s.id, x: p.x, y: p.y, over: over && over.id !== s.roomId ? over.id : null });
+        return;
+      }
 
       case 'move': {
         let dx = p.x - s.start.x;
@@ -738,11 +766,23 @@ export function MapCanvas() {
         if (s.points.length) addScribble(s.points, st.penSize, st.penColor);
         setPreview(null);
         break;
+      case 'adversary': {
+        setAdvDrag(null);
+        if (!s.moved) {
+          st.select({ kind: 'room', id: s.roomId });
+          useStore.setState({ roomTab: 'adversaries' });
+          break;
+        }
+        const target = roomAt(currentLevel(st), p);
+        if (target) transferAdversary(s.roomId, s.id, target.id);
+        break;
+      }
     }
   };
 
   const onPointerCancel = () => {
     cancelLongTap();
+    setAdvDrag(null);
     if (session.current?.type === 'pan') setPanning(false);
     session.current = null;
     setPreview(null);
@@ -781,28 +821,66 @@ export function MapCanvas() {
         <g transform={`translate(${view.x} ${view.y}) scale(${z})`}>
           <MapLayers level={level} settings={doc.settings} firstNumber={first} />
 
-          {/* Editor-only markers for rooms linked to other levels (never printed). */}
-          <g pointerEvents="none" fontSize={doc.settings.numberSize * 0.8} fill="#1f6feb" fontWeight={700}>
+          {/* Editor-only markers below each room's number (never printed): links to other levels
+              and adversaries. Hover a token for its name, drag it to another room. */}
+          <g>
             {level.rooms.map((r) => {
-              const arrows = levelLinkArrows(doc, r.id);
-              if (!arrows) return null;
-              const p = labelPoint(r);
-              const text = [LEVEL_UP, LEVEL_DOWN]
-                .filter((a) => arrows.includes(a))
-                .map(displayArrow)
-                .join(' ');
-              return (
-                <text
-                  key={r.id}
-                  x={p.x + doc.settings.numberSize * 0.8}
-                  y={p.y}
-                  dominantBaseline="central"
-                  letterSpacing="-0.3em"
-                >
-                  <title>Linked to another level</title>
-                  {text}
-                </text>
-              );
+              const arrows = levelLinkArrows(doc, r.id) ?? [];
+              const markers = roomMarkers(r, { up: arrows.includes(LEVEL_UP), down: arrows.includes(LEVEL_DOWN) }, numberSize);
+              return markers.map((m) => {
+                if (m.type === 'link') {
+                  return (
+                    <g key={`${r.id}:${m.dir}`} pointerEvents="none" data-marker="link">
+                      <rect
+                        x={m.x - m.w / 2}
+                        y={m.y - m.h / 2}
+                        width={m.w}
+                        height={m.h}
+                        rx={m.h / 2}
+                        fill="#1f6feb"
+                        stroke={paperColor}
+                        strokeWidth={m.h * 0.11}
+                      />
+                      <text x={m.x} y={m.y} textAnchor="middle" dominantBaseline="central" fill="#fff" fontSize={m.h * 0.7} fontWeight={700}>
+                        {displayArrow(m.dir === 'up' ? LEVEL_UP : LEVEL_DOWN)}
+                      </text>
+                    </g>
+                  );
+                }
+                const a = r.adversaries.find((x) => x.id === m.id)!;
+                return (
+                  <g
+                    key={m.id}
+                    className="adversary-token"
+                    data-kind="adversary"
+                    data-id={m.id}
+                    data-room={r.id}
+                    role="img"
+                    aria-label={a.name.trim() || 'Unnamed adversary'}
+                    opacity={advDrag?.id === m.id ? 0.3 : 1}
+                    style={tool === 'select' ? { cursor: 'grab' } : undefined}
+                    onPointerEnter={(e) => {
+                      if (!e.buttons) setAdvTip({ roomId: r.id, id: m.id });
+                    }}
+                    onPointerLeave={() => setAdvTip((t) => (t?.id === m.id ? null : t))}
+                  >
+                    <circle cx={m.x} cy={m.y} r={m.r} fill="#a3332b" stroke={paperColor} strokeWidth={m.r * 0.22} />
+                    <text
+                      x={m.x}
+                      y={m.y}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fill="#fff"
+                      fontSize={m.r * 1.15}
+                      fontWeight={700}
+                      fontFamily="system-ui, sans-serif"
+                      pointerEvents="none"
+                    >
+                      {adversaryInitial(a.name)}
+                    </text>
+                  </g>
+                );
+              });
             })}
           </g>
 
@@ -834,6 +912,8 @@ export function MapCanvas() {
               </g>
             ))}
           </g>
+
+          {advDrag && <AdversaryDrag level={level} drag={advDrag} numberSize={numberSize} paperColor={paperColor} zoom={z} />}
 
           <SelectionOverlay level={level} selection={selection} zoom={z} interactive={tool === 'select'} />
 
@@ -893,6 +973,7 @@ export function MapCanvas() {
           )}
         </g>
       </svg>
+      {advTip && !advDrag && <AdversaryTip level={level} tip={advTip} view={view} numberSize={numberSize} />}
       {tip && (
         <NoticeTip
           x={view.x + tip.at.x * z}
@@ -923,6 +1004,65 @@ function NoticeTip(props: { x: number; y: number; r: number; number: number; nam
           <li key={n}>{n}</li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** A dragged adversary token under the pointer, and the room it would move to. */
+function AdversaryDrag(props: {
+  level: Level;
+  drag: { roomId: string; id: string; x: number; y: number; over: string | null };
+  numberSize: number;
+  paperColor: string;
+  zoom: number;
+}) {
+  const { drag, numberSize } = props;
+  const from = props.level.rooms.find((r) => r.id === drag.roomId);
+  const a = from?.adversaries.find((x) => x.id === drag.id);
+  const over = props.level.rooms.find((r) => r.id === drag.over);
+  if (!a) return null;
+  const r = numberSize * 0.36;
+  return (
+    <g pointerEvents="none">
+      {over && (
+        <path
+          d={polygonPath(roomOutline(over))}
+          fill="rgba(163, 51, 43, 0.08)"
+          stroke="#a3332b"
+          strokeWidth={2 / props.zoom}
+          strokeDasharray={`${6 / props.zoom} ${4 / props.zoom}`}
+        />
+      )}
+      <circle cx={drag.x} cy={drag.y} r={r} fill="#a3332b" stroke={props.paperColor} strokeWidth={r * 0.22} />
+      <text x={drag.x} y={drag.y} textAnchor="middle" dominantBaseline="central" fill="#fff" fontSize={r * 1.15} fontWeight={700} fontFamily="system-ui, sans-serif">
+        {adversaryInitial(a.name)}
+      </text>
+    </g>
+  );
+}
+
+/** The name of the adversary token under the pointer. */
+function AdversaryTip(props: { level: Level; tip: { roomId: string; id: string }; view: View; numberSize: number }) {
+  const room = props.level.rooms.find((r) => r.id === props.tip.roomId);
+  const a = room?.adversaries.find((x) => x.id === props.tip.id);
+  if (!room || !a) return null;
+  const doc = useStore.getState().doc;
+  const arrows = levelLinkArrows(doc, room.id) ?? [];
+  const m = roomMarkers(room, { up: arrows.includes(LEVEL_UP), down: arrows.includes(LEVEL_DOWN) }, props.numberSize).find(
+    (x) => x.type === 'adversary' && x.id === a.id,
+  );
+  if (!m || m.type !== 'adversary') return null;
+  const { zoom } = props.view;
+  const x = props.view.x + m.x * zoom;
+  const top = props.view.y + (m.y - m.r) * zoom;
+  const below = top < 70;
+  return (
+    <div
+      className={`notice-tip adversary-tip${below ? ' below' : ''}`}
+      role="tooltip"
+      style={{ left: x, top: below ? props.view.y + (m.y + m.r) * zoom : top }}
+    >
+      {a.name.trim() || 'Unnamed adversary'}
     </div>
   );
 }
