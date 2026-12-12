@@ -13,30 +13,24 @@ import {
   type Stamp,
   type StampKind,
 } from '../model/types';
-import { stackNeighbours } from '../model/objects';
 import { STAMPS } from '../stamps/library';
 import {
   addAdversary,
   addEventTable,
   addLevelLink,
-  convertToPolygon,
-  deleteLevel,
-  deleteSelection,
   goToRoom,
   moveAdversary,
   moveEventTable,
-  moveLevel,
-  moveRoomOrder,
   removeAdversary,
   removeEventTable,
   removeLevelLink,
-  restackStamp,
-  setBackground,
-  setCorridorDoor,
+  setCorridorDoorState,
+  type DoorState,
   setCorridorOneWay,
   setCorridorStairs,
   setCorridorWidth,
   setEventTableDie,
+  setLevelNumber,
   setRoomNumber,
   updateAdversary,
   updateEventEntry,
@@ -45,9 +39,9 @@ import {
   updateLevelLink,
   updateRoom,
 } from '../store/actions';
-import { loadImageFile, pickFile } from '../store/persistence';
-import { currentLevel, useStore } from '../store/store';
+import { currentLevel, useStore, type LevelTab, type RoomTab } from '../store/store';
 import { Markdown } from './Markdown';
+import { uploadBackground } from './uploadBackground';
 
 function MarkdownField({
   value,
@@ -90,23 +84,26 @@ export function LinkList({
   room,
   editable,
   hideEmpty,
+  focusLink,
 }: {
   doc: MapDoc;
   room: Room;
   editable?: boolean;
   hideEmpty?: boolean;
+  /** A level link whose label field gets focus (one just added). */
+  focusLink?: string | null;
 }) {
   const links = roomLinks(doc, room.id);
   if (!links.length) {
     return hideEmpty ? null : (
-      <p className="muted small">No links yet. Connect rooms with the Corridor tool (C), or link a room on another level below.</p>
+      <p className="muted small">None</p>
     );
   }
   return (
     <ul className="links">
       {links.map((l) => {
         const levelName = l.kind === 'level' ? levelLabel(doc, l.level) : '';
-        const via = [levelName, l.label, ...l.features].filter(Boolean).join(' · ');
+        const via = [levelName, l.label, ...l.features].filter(Boolean).join(', ');
         return (
           <li key={l.id} className={l.kind}>
             <span className="arrow" title={l.kind === 'level' ? 'To another level' : undefined}>
@@ -126,6 +123,7 @@ export function LinkList({
                   <input
                     value={l.label}
                     placeholder="Label, e.g. Chute"
+                    autoFocus={l.id === focusLink}
                     aria-label="Link label"
                     onChange={(e) => updateLevelLink(l.id, e.target.value)}
                   />
@@ -145,29 +143,28 @@ export function LinkList({
 }
 
 /** Pick a room on another level to link to (stairs, chutes, ladders…). */
-function LevelLinkPicker({ doc, room }: { doc: MapDoc; room: Room }) {
-  const [target, setTarget] = useState('');
-  const [label, setLabel] = useState('');
+function LevelLinkPicker({ doc, room, onAdd }: { doc: MapDoc; room: Room; onAdd: (linkId: string) => void }) {
   const own = roomIndex(doc).get(room.id)?.level.id;
   const others = doc.levels.filter((l) => l.id !== own);
   if (!others.length) {
-    return <p className="muted small">Add another level with the + tab under the map to link rooms between levels.</p>;
+    return null;
   }
   const linked = new Set(
     roomLinks(doc, room.id)
       .filter((l) => l.kind === 'level')
       .map((l) => l.room.id),
   );
-  const add = () => {
-    if (addLevelLink(room.id, target, label)) {
-      setTarget('');
-      setLabel('');
-    }
-  };
   return (
-    <div className="level-link-picker">
-      <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Room on another level">
-        <option value="">Choose a room…</option>
+    <select
+      className="level-link-picker"
+      value=""
+      aria-label="Link to a room on another level"
+      onChange={(e) => {
+        const id = e.target.value && addLevelLink(room.id, e.target.value);
+        if (id) onAdd(id);
+      }}
+    >
+      <option value="">+ Link to another level…</option>
         {others.map((l) => {
           const rooms = l.rooms.filter((r) => !linked.has(r.id));
           return (
@@ -184,20 +181,7 @@ function LevelLinkPicker({ doc, room }: { doc: MapDoc; room: Room }) {
             </optgroup>
           );
         })}
-      </select>
-      <div className="row">
-        <input
-          value={label}
-          placeholder="Label (optional), e.g. Chute"
-          aria-label="Link label"
-          onChange={(e) => setLabel(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && target && add()}
-        />
-        <button disabled={!target} onClick={add}>
-          Link
-        </button>
-      </div>
-    </div>
+    </select>
   );
 }
 
@@ -276,11 +260,69 @@ function AdversaryEditor({
   );
 }
 
+/**
+ * The panel's number shown as a badge that can be edited in place: type a number, or step it
+ * with the arrow keys. A number out of range is ignored until it's corrected.
+ */
+function NumberBadge({
+  value,
+  min,
+  max,
+  prefix,
+  label,
+  onCommit,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  prefix?: string;
+  label: string;
+  onCommit: (n: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? String(value);
+  const fixed = min === max;
+  return (
+    <label className={`num-badge${fixed ? ' fixed' : ''}`}>
+      {prefix && <span aria-hidden="true">{prefix}</span>}
+      <input
+        type="number"
+        aria-label={label}
+        min={min}
+        max={max}
+        value={shown}
+        readOnly={fixed}
+        style={{ width: `${Math.max(1, shown.length, String(max).length)}ch` }}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => {
+          const v = e.target.value;
+          setDraft(v);
+          const n = Number(v);
+          if (v !== '' && Number.isInteger(n) && n >= min && n <= max) onCommit(n);
+        }}
+        onBlur={() => setDraft(null)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+        }}
+      />
+    </label>
+  );
+}
+
+const ROOM_TABS: { id: RoomTab; label: string }[] = [
+  { id: 'details', label: 'Details' },
+  { id: 'adversaries', label: 'Adversaries' },
+  { id: 'links', label: 'Links' },
+];
+
 function RoomPanel({ doc, room }: { doc: MapDoc; room: Room }) {
   const focusName = useStore((s) => s.focusName);
+  const tab = useStore((s) => s.roomTab);
   const nameRef = useRef<HTMLInputElement>(null);
   // The adversary just added, so its name field gets focus.
   const [newAdversary, setNewAdversary] = useState<string | null>(null);
+  // The level link just added, so its label field gets focus.
+  const [newLink, setNewLink] = useState<string | null>(null);
   const info = roomIndex(doc).get(room.id);
   const n = info?.number ?? 0;
   // Rooms can be renumbered within their level; numbers run on across levels.
@@ -298,73 +340,51 @@ function RoomPanel({ doc, room }: { doc: MapDoc; room: Room }) {
   return (
     <>
       <div className="panel-head">
-        <span className="room-badge">{n}</span>
+        <NumberBadge value={n} min={first} max={last} label="Room number" onCommit={(v) => setRoomNumber(room.id, v)} />
         <h2>Room</h2>
-        <div className="spacer" />
-        <button title="Lower number" disabled={n <= first} onClick={() => moveRoomOrder(room.id, -1)}>
-          ↑
-        </button>
-        <input
-          className="num-input"
-          type="number"
-          min={first}
-          max={last}
-          value={n}
-          title="Room number"
-          onChange={(e) => e.target.value !== '' && setRoomNumber(room.id, Number(e.target.value))}
-        />
-        <button title="Higher number" disabled={n >= last} onClick={() => moveRoomOrder(room.id, 1)}>
-          ↓
-        </button>
       </div>
-      <label className="field">
-        Name
-        <input
-          ref={nameRef}
-          value={room.name}
-          placeholder="e.g. The Pit"
-          onChange={(e) => updateRoom(room.id, { name: e.target.value }, `name:${room.id}`)}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        />
-      </label>
-      <div className="field">
-        Description
-        <MarkdownField
-          value={room.description}
-          placeholder={'Markdown, for example:\n\n- **Dark cave** (echo sounds)\n- A crawlway leads north'}
-          onChange={(v) => updateRoom(room.id, { description: v }, `desc:${room.id}`)}
-        />
-      </div>
-      <div className="field">
-        Adversaries
-        {room.adversaries.map((a, i) => (
-          <AdversaryEditor key={a.id} room={room} adversary={a} index={i} autoFocus={a.id === newAdversary} />
-        ))}
-        <div className="actions">
-          <button onClick={() => setNewAdversary(addAdversary(room.id))}>+ Add adversary</button>
+      <Tabs tabs={ROOM_TABS} active={tab} onChange={(t) => useStore.setState({ roomTab: t })} />
+
+      {tab === 'details' && (
+        <div className="tab-body">
+          <label className="field">
+            Name
+            <input
+              ref={nameRef}
+              value={room.name}
+              placeholder="e.g. The Pit"
+              onChange={(e) => updateRoom(room.id, { name: e.target.value }, `name:${room.id}`)}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
+          </label>
+          <div className="field">
+            Description
+            <MarkdownField
+              value={room.description}
+              placeholder={'- **Dark cave** (echo sounds)\n- A crawlway leads north'}
+              onChange={(v) => updateRoom(room.id, { description: v }, `desc:${room.id}`)}
+            />
+          </div>
         </div>
-        {room.adversaries.length === 0 && (
-          <span className="muted small">Not drawn on the map. Printed as a stat block after the room in the key.</span>
-        )}
-      </div>
-      <div className="field">
-        Links
-        <LinkList doc={doc} room={room} editable />
-      </div>
-      <div className="field">
-        Link to another level
-        <LevelLinkPicker doc={doc} room={room} />
-      </div>
-      <div className="actions">
-        {room.shape === 'rect' && (
-          <button onClick={() => convertToPolygon(room.id)} title="Edit the corners freely">
-            Convert to polygon
-          </button>
-        )}
-        <button className="danger" onClick={deleteSelection}>
-          Delete room
-        </button>
-      </div>
+      )}
+
+      {tab === 'adversaries' && (
+        <div className="tab-body">
+          {room.adversaries.map((a, i) => (
+            <AdversaryEditor key={a.id} room={room} adversary={a} index={i} autoFocus={a.id === newAdversary} />
+          ))}
+          <div className="actions">
+            <button onClick={() => setNewAdversary(addAdversary(room.id))}>+ Add adversary</button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'links' && (
+        <div className="tab-body">
+          <LinkList doc={doc} room={room} editable focusLink={newLink} />
+          {doc.levels.length > 1 && <LevelLinkPicker doc={doc} room={room} onAdd={setNewLink} />}
+        </div>
+      )}
     </>
   );
 }
@@ -396,7 +416,6 @@ function CorridorPanel({ doc, corridor }: { doc: MapDoc; corridor: Corridor }) {
           placeholder="e.g. Crawlway, Secret passage"
           onChange={(e) => edit((c) => (c.label = e.target.value), `clabel:${corridor.id}`)}
         />
-        <span className="muted small">Shown after the room in the printed links.</span>
       </label>
       <label className="field">
         <span className="field-row">Width <span className="num">{corridor.width}</span></span>
@@ -408,20 +427,7 @@ function CorridorPanel({ doc, corridor }: { doc: MapDoc; corridor: Corridor }) {
           onChange={(e) => setCorridorWidth(corridor.id, Number(e.target.value))}
         />
       </label>
-      <p className="muted small">
-        Drag the round handles to bend the corridor, and the diamonds to move where it starts in each room (it keeps
-        its place when the room is resized). Double-click or Alt-click a bend to remove it, or a diamond to centre it.
-      </p>
       <CorridorFeatures doc={doc} corridor={corridor} />
-      <div className="actions">
-        {corridor.waypoints.length > 0 && <button onClick={() => edit((c) => (c.waypoints = []))}>Straighten</button>}
-        {(corridor.fromAnchor || corridor.toAnchor) && (
-          <button onClick={() => edit((c) => ((c.fromAnchor = null), (c.toAnchor = null)))}>Centre ends</button>
-        )}
-        <button className="danger" onClick={deleteSelection}>
-          Delete corridor
-        </button>
-      </div>
     </>
   );
 }
@@ -439,52 +445,49 @@ function CorridorFeatures({ doc, corridor: c }: { doc: MapDoc; corridor: Corrido
     <section className="section corridor-features">
       <h3>Features</h3>
       {[c.from, c.to].map((end) => (
-        <label key={end} className="check">
-          <input type="checkbox" checked={c.doors.includes(end)} onChange={(e) => setCorridorDoor(c.id, end, e.target.checked)} />
-          Door at {title(end)}
+        <label key={end} className="feature-row">
+          <span className="feature-name">{title(end)}</span>
+          <select
+            value={c.lockedDoors.includes(end) ? 'locked' : c.doors.includes(end) ? 'door' : 'none'}
+            aria-label={`Door at ${title(end)}`}
+            onChange={(e) => setCorridorDoorState(c.id, end, e.target.value as DoorState)}
+          >
+            <option value="none">No door</option>
+            <option value="door">Door</option>
+            <option value="locked">Locked door</option>
+          </select>
         </label>
       ))}
-      <div className="feature-row">
-        <label className="check">
-          <input type="checkbox" checked={!!c.stairsTop} onChange={(e) => setCorridorStairs(c.id, e.target.checked ? c.to : null)} />
-          Stairs
-        </label>
-        {c.stairsTop && (
-          <select value={c.stairsTop} aria-label="Stairs direction" onChange={(e) => setCorridorStairs(c.id, e.target.value)}>
-            <option value={c.to}>
-              Up from {a} to {b}
-            </option>
-            <option value={c.from}>
-              Down from {a} to {b}
-            </option>
-          </select>
-        )}
-      </div>
-      <div className="feature-row">
-        <label className="check">
-          <input type="checkbox" checked={!!c.oneWayTo} onChange={(e) => setCorridorOneWay(c.id, e.target.checked ? c.to : null)} />
-          One-way
-        </label>
-        {c.oneWayTo && (
-          <select value={c.oneWayTo} aria-label="One-way direction" onChange={(e) => setCorridorOneWay(c.id, e.target.value)}>
-            <option value={c.to}>
-              Only {a} → {b}
-            </option>
-            <option value={c.from}>
-              Only {b} → {a}
-            </option>
-          </select>
-        )}
-      </div>
-      <p className="muted small">Doors sit where the corridor meets the room. Features are listed with the links in the key.</p>
+      <label className="feature-row">
+        <span className="feature-name">Stairs</span>
+        <select value={c.stairsTop ?? ''} aria-label="Stairs" onChange={(e) => setCorridorStairs(c.id, e.target.value || null)}>
+          <option value="">None</option>
+          <option value={c.to}>
+            Up from {a} to {b}
+          </option>
+          <option value={c.from}>
+            Down from {a} to {b}
+          </option>
+        </select>
+      </label>
+      <label className="feature-row">
+        <span className="feature-name">Passage</span>
+        <select value={c.oneWayTo ?? ''} aria-label="Passage" onChange={(e) => setCorridorOneWay(c.id, e.target.value || null)}>
+          <option value="">Both ways</option>
+          <option value={c.to}>
+            Only {a} → {b}
+          </option>
+          <option value={c.from}>
+            Only {b} → {a}
+          </option>
+        </select>
+      </label>
     </section>
   );
 }
 
 function StampPanel({ stamp }: { stamp: Stamp }) {
   const changeLevel = useStore((s) => s.changeLevel);
-  const stamps = useStore((s) => currentLevel(s).stamps);
-  const { below, above } = stackNeighbours(stamps, stamp.id);
   const edit = (fn: (s: Stamp) => void, key?: string) =>
     changeLevel(
       (l) => {
@@ -496,18 +499,19 @@ function StampPanel({ stamp }: { stamp: Stamp }) {
   return (
     <>
       <div className="panel-head">
-        <h2>{STAMPS[stamp.kind].label}</h2>
-      </div>
-      <label className="field">
-        Object
-        <select value={stamp.kind} onChange={(e) => edit((s) => (s.kind = e.target.value as StampKind))}>
+        <select
+          className="head-select"
+          value={stamp.kind}
+          aria-label="Object"
+          onChange={(e) => edit((s) => (s.kind = e.target.value as StampKind))}
+        >
           {STAMP_KINDS.map((k) => (
             <option key={k} value={k}>
               {STAMPS[k].label}
             </option>
           ))}
         </select>
-      </label>
+      </div>
       <label className="field">
         <span className="field-row">Rotation <span className="num">{Math.round(stamp.rotation)}°</span></span>
         <input
@@ -530,40 +534,6 @@ function StampPanel({ stamp }: { stamp: Stamp }) {
           onChange={(e) => edit((s) => (s.scale = Number(e.target.value)), `sscale:${stamp.id}`)}
         />
       </label>
-      <div className="field">
-        Order
-        <div className="order-buttons">
-          <button disabled={!below} title="Send to back (⇧⌘↓)" onClick={() => restackStamp(stamp.id, 'back')}>
-            To back
-          </button>
-          <button disabled={!below} title="Send backward (⌘↓)" onClick={() => restackStamp(stamp.id, 'backward')}>
-            Backward
-          </button>
-          <button disabled={!above} title="Bring forward (⌘↑)" onClick={() => restackStamp(stamp.id, 'forward')}>
-            Forward
-          </button>
-          <button disabled={!above} title="Bring to front (⇧⌘↑)" onClick={() => restackStamp(stamp.id, 'front')}>
-            To front
-          </button>
-        </div>
-        <span className="muted small">
-          {!below && !above
-            ? "Doesn't overlap other objects."
-            : !above
-              ? 'On top of the objects it overlaps.'
-              : !below
-                ? 'Under the objects it overlaps.'
-                : 'Between the objects it overlaps.'}
-        </span>
-      </div>
-      <div className="actions">
-        <button onClick={() => edit((s) => (s.rotation = s.rotation >= 90 ? s.rotation - 270 : s.rotation + 90))}>
-          Rotate 90°
-        </button>
-        <button className="danger" onClick={deleteSelection}>
-          Delete
-        </button>
-      </div>
     </>
   );
 }
@@ -598,11 +568,6 @@ function ScribblePanel({ scribble }: { scribble: Scribble }) {
           onChange={(e) => edit((s) => (s.size = Number(e.target.value)), `ssize:${scribble.id}`)}
         />
       </label>
-      <div className="actions">
-        <button className="danger" onClick={deleteSelection}>
-          Delete
-        </button>
-      </div>
     </>
   );
 }
@@ -613,29 +578,13 @@ function BackgroundSection({ level }: { level: Level }) {
   const bg = level.background;
   const [error, setError] = useState<string | null>(null);
 
-  const upload = async () => {
-    const file = await pickFile('image/*');
-    if (!file) return;
-    try {
-      setError(null);
-      const img = await loadImageFile(file);
-      const keep = bg ?? { x: 0, y: 0, scale: 1, opacity: 1, locked: false };
-      setBackground({ ...img, x: keep.x, y: keep.y, scale: keep.scale, opacity: keep.opacity, locked: keep.locked });
-      useStore.getState().requestFit();
-    } catch {
-      setError('Could not read that image. Try a JPEG or PNG.');
-    }
-  };
+  const upload = async () => setError(await uploadBackground());
 
   return (
-    <section className="section">
-      <h3>Background image</h3>
+    <div className="tab-body">
       {!bg ? (
         <>
           <button onClick={upload}>Upload image…</button>
-          <p className="muted small">
-            A painting or texture to lay this level's rooms over. Each level has its own, printed with its map.
-          </p>
         </>
       ) : (
         <>
@@ -688,17 +637,10 @@ function BackgroundSection({ level }: { level: Level }) {
             />
             Locked
           </label>
-          <p className="muted small">Use the Background tool (B) to drag it and scroll to scale.</p>
-          <div className="actions">
-            <button onClick={upload}>Replace…</button>
-            <button className="danger" onClick={() => setBackground(null)}>
-              Remove
-            </button>
-          </div>
         </>
       )}
       {error && <p className="error small">{error}</p>}
-    </section>
+    </div>
   );
 }
 
@@ -787,96 +729,130 @@ function EventTablesSection({ level }: { level: Level }) {
   // The table just added, so its title gets focus.
   const [added, setAdded] = useState<string | null>(null);
   return (
-    <section className="section">
-      <h3>Random events</h3>
+    <div className="tab-body">
       {level.eventTables.map((t, i) => (
         <EventTableEditor key={t.id} table={t} index={i} count={level.eventTables.length} autoFocus={t.id === added} />
       ))}
       <div className="actions">
         <button onClick={() => setAdded(addEventTable())}>+ Add event table</button>
       </div>
-      {level.eventTables.length === 0 && (
-        <p className="muted small">Roll tables for this level, e.g. what happens on a new room or noise. Printed at the start of the level's key.</p>
-      )}
-    </section>
+    </div>
+  );
+}
+
+const LEVEL_TABS: { id: LevelTab; label: string }[] = [
+  { id: 'level', label: 'Details' },
+  { id: 'rooms', label: 'Rooms' },
+  { id: 'events', label: 'Events' },
+  { id: 'background', label: 'Background' },
+  { id: 'map', label: 'Map' },
+];
+
+/** A row of tabs; arrow keys move between them. */
+function Tabs<T extends string>({ tabs, active, onChange }: { tabs: { id: T; label: string }[]; active: T; onChange: (t: T) => void }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const i = tabs.findIndex((t) => t.id === active);
+    const j = (i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    onChange(tabs[j].id);
+    refs.current[j]?.focus();
+  };
+  return (
+    <div className="tabs-bar" role="tablist" onKeyDown={onKeyDown}>
+      {tabs.map((t, i) => (
+        <button
+          key={t.id}
+          ref={(el) => {
+            refs.current[i] = el;
+          }}
+          role="tab"
+          aria-selected={t.id === active}
+          tabIndex={t.id === active ? 0 : -1}
+          className={t.id === active ? 'active' : ''}
+          onClick={() => onChange(t.id)}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
 function LevelPanel({ doc, level }: { doc: MapDoc; level: Level }) {
+  const tab = useStore((s) => s.levelTab);
   const index = doc.levels.findIndex((l) => l.id === level.id);
   const first = firstNumber(doc, level.id);
-  const remove = () => {
-    const rooms = level.rooms.length;
-    const what = rooms ? ` and its ${rooms} room${rooms === 1 ? '' : 's'}` : '';
-    if (confirm(`Delete ${levelLabel(doc, level)}${what}? You can undo this.`)) deleteLevel(level.id);
-  };
   return (
     <>
       <div className="panel-head">
-        <span className="room-badge">L{index + 1}</span>
+        <NumberBadge
+          prefix="L"
+          value={index + 1}
+          min={1}
+          max={doc.levels.length}
+          label="Level number"
+          onCommit={(v) => setLevelNumber(level.id, v)}
+        />
         <h2>Level</h2>
-        <div className="spacer" />
-        <button title="Move this level up" disabled={index <= 0} onClick={() => moveLevel(level.id, -1)}>
-          ↑
-        </button>
-        <button title="Move this level down" disabled={index >= doc.levels.length - 1} onClick={() => moveLevel(level.id, 1)}>
-          ↓
-        </button>
       </div>
-      <label className="field">
-        Name
-        <input
-          value={level.name}
-          placeholder={`Level ${index + 1}`}
-          onChange={(e) => updateLevel(level.id, { name: e.target.value }, `lname:${level.id}`)}
-        />
-      </label>
-      <div className="field">
-        Introduction
-        <MarkdownField
-          rows={4}
-          value={level.intro}
-          placeholder="Printed under the title on this level's map page."
-          onChange={(v) => updateLevel(level.id, { intro: v }, `lintro:${level.id}`)}
-        />
-      </div>
+      <Tabs
+        tabs={LEVEL_TABS}
+        active={tab}
+        onChange={(t) => useStore.setState({ levelTab: t })}
+      />
 
-      <EventTablesSection level={level} />
-
-      <BackgroundSection level={level} />
-
-      <section className="section">
-        <h3>Rooms</h3>
-        {level.rooms.length ? (
-          <ol className="room-list">
-            {level.rooms.map((r, i) => (
-              <li key={r.id}>
-                <button className="link" onClick={() => useStore.getState().select({ kind: 'room', id: r.id })}>
-                  <span className="room-num">{first + i}</span> {r.name || <span className="muted">Unnamed</span>}
-                  {r.adversaries.length > 0 && (
-                    <span className="muted small">
-                      {' '}
-                      · {r.adversaries.length} {r.adversaries.length === 1 ? 'adversary' : 'adversaries'}
-                    </span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="muted small">No rooms yet. Draw one with the Rectangle (R) or Polygon (P) tool.</p>
-        )}
-      </section>
-
-      {doc.levels.length > 1 && (
-        <div className="actions">
-          <button className="danger" onClick={remove}>
-            Delete level
-          </button>
+      {tab === 'level' && (
+        <div className="tab-body">
+          <label className="field">
+            Name
+            <input
+              value={level.name}
+              placeholder={`Level ${index + 1}`}
+              onChange={(e) => updateLevel(level.id, { name: e.target.value }, `lname:${level.id}`)}
+            />
+          </label>
+          <div className="field">
+            Introduction
+            <MarkdownField
+              rows={4}
+              value={level.intro}
+              onChange={(v) => updateLevel(level.id, { intro: v }, `lintro:${level.id}`)}
+            />
+          </div>
         </div>
       )}
 
-      <MapSettings doc={doc} />
+      {tab === 'events' && <EventTablesSection level={level} />}
+
+      {tab === 'background' && <BackgroundSection level={level} />}
+
+      {tab === 'rooms' && (
+        <div className="tab-body">
+          {level.rooms.length ? (
+            <ol className="room-list">
+              {level.rooms.map((r, i) => (
+                <li key={r.id}>
+                  <button className="link" onClick={() => useStore.getState().select({ kind: 'room', id: r.id })}>
+                    <span className="room-num">{first + i}</span>
+                    <span className="room-name">{r.name || <span className="muted">Unnamed</span>}</span>
+                    {r.adversaries.length > 0 && (
+                      <span className="room-meta">
+                        {r.adversaries.length} {r.adversaries.length === 1 ? 'adversary' : 'adversaries'}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="muted small">None</p>
+          )}
+        </div>
+      )}
+
+      {tab === 'map' && <MapSettings doc={doc} />}
     </>
   );
 }
@@ -885,88 +861,85 @@ function MapSettings({ doc }: { doc: MapDoc }) {
   const change = useStore((s) => s.change);
   const s = doc.settings;
   return (
-    <>
-      <section className="section">
-        <h3>Map style</h3>
-        <div className="grid2">
-          <label className="field">
-            First room number
-            <select
-              value={s.startNumber}
-              onChange={(e) =>
-                change((d) => {
-                  d.settings.startNumber = Number(e.target.value) as 0 | 1;
-                })
-              }
-            >
-              <option value={0}>0</option>
-              <option value={1}>1</option>
-            </select>
-          </label>
-          <label className="field">
-            Number size
-            <input
-              type="number"
-              min={8}
-              max={60}
-              value={s.numberSize}
-              onChange={(e) =>
-                change(
-                  (d) => {
-                    d.settings.numberSize = Number(e.target.value) || 18;
-                  },
-                  { key: 'numsize' },
-                )
-              }
-            />
-          </label>
-          <label className="field">
-            Paper
-            <input
-              type="color"
-              value={s.paperColor}
-              onChange={(e) =>
-                change(
-                  (d) => {
-                    d.settings.paperColor = e.target.value;
-                  },
-                  { key: 'paper' },
-                )
-              }
-            />
-          </label>
-          <label className="field">
-            Ink
-            <input
-              type="color"
-              value={s.inkColor}
-              onChange={(e) =>
-                change(
-                  (d) => {
-                    d.settings.inkColor = e.target.value;
-                  },
-                  { key: 'ink' },
-                )
-              }
-            />
-          </label>
-          <label className="field">
-            Print page
-            <select
-              value={s.pageSize}
-              onChange={(e) =>
-                change((d) => {
-                  d.settings.pageSize = e.target.value as 'A4' | 'Letter';
-                })
-              }
-            >
-              <option>A4</option>
-              <option>Letter</option>
-            </select>
-          </label>
-        </div>
-      </section>
-    </>
+    <div className="tab-body">
+      <div className="grid2">
+        <label className="field">
+          First room number
+          <select
+            value={s.startNumber}
+            onChange={(e) =>
+              change((d) => {
+                d.settings.startNumber = Number(e.target.value) as 0 | 1;
+              })
+            }
+          >
+            <option value={0}>0</option>
+            <option value={1}>1</option>
+          </select>
+        </label>
+        <label className="field">
+          Number size
+          <input
+            type="number"
+            min={8}
+            max={60}
+            value={s.numberSize}
+            onChange={(e) =>
+              change(
+                (d) => {
+                  d.settings.numberSize = Number(e.target.value) || 18;
+                },
+                { key: 'numsize' },
+              )
+            }
+          />
+        </label>
+        <label className="field">
+          Paper
+          <input
+            type="color"
+            value={s.paperColor}
+            onChange={(e) =>
+              change(
+                (d) => {
+                  d.settings.paperColor = e.target.value;
+                },
+                { key: 'paper' },
+              )
+            }
+          />
+        </label>
+        <label className="field">
+          Ink
+          <input
+            type="color"
+            value={s.inkColor}
+            onChange={(e) =>
+              change(
+                (d) => {
+                  d.settings.inkColor = e.target.value;
+                },
+                { key: 'ink' },
+              )
+            }
+          />
+        </label>
+        <label className="field">
+          Print page
+          <select
+            value={s.pageSize}
+            onChange={(e) =>
+              change((d) => {
+                d.settings.pageSize = e.target.value as 'A4' | 'Letter';
+              })
+            }
+          >
+            <option>A4</option>
+            <option>Letter</option>
+          </select>
+        </label>
+      </div>
+    </div>
   );
 }
 

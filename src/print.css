@@ -74,6 +74,10 @@
     break-inside: avoid;
   }
   .event-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 3mm;
     margin: 0;
     padding-bottom: 0.8mm;
     font-size: 9pt;

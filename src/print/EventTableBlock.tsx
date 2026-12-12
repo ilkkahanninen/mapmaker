@@ -6,7 +6,8 @@ export function EventTableBlock({ table }: { table: EventTable }) {
   return (
     <section className="event-table">
       <h3 className="event-title">
-        {table.title.trim() || 'Random events'} <span className="event-die">· d{table.die}</span>
+        <span>{table.title.trim() || 'Random events'}</span>
+        <span className="event-die">d{table.die}</span>
       </h3>
       {table.trigger.trim() && <p className="event-trigger">{table.trigger.trim()}</p>}
       <table>

@@ -31,7 +31,7 @@ export function addRectRoom(x: number, y: number, w: number, h: number): string 
     l.rooms.push({ id, shape: 'rect', x, y, w, h, name: '', description: '', adversaries: [] });
   });
   st().select({ kind: 'room', id });
-  useStore.setState({ focusName: id });
+  useStore.setState({ focusName: id, roomTab: 'details' });
   return id;
 }
 
@@ -48,7 +48,7 @@ export function addPolyRoom(points: Pt[]): string {
     });
   });
   st().select({ kind: 'room', id });
-  useStore.setState({ focusName: id });
+  useStore.setState({ focusName: id, roomTab: 'details' });
   return id;
 }
 
@@ -79,15 +79,19 @@ export function setRoomNumber(id: string, n: number) {
   const info = roomIndex(st().doc).get(id);
   if (!info) return;
   const first = info.number - info.level.rooms.findIndex((r) => r.id === id);
-  st().change((d) => {
-    const level = d.levels.find((l) => l.id === info.level.id);
-    if (!level) return;
-    const from = level.rooms.findIndex((r) => r.id === id);
-    const to = Math.max(0, Math.min(level.rooms.length - 1, Math.round(n) - first));
-    if (from < 0 || to === from) return;
-    const [room] = level.rooms.splice(from, 1);
-    level.rooms.splice(to, 0, room);
-  });
+  st().change(
+    (d) => {
+      const level = d.levels.find((l) => l.id === info.level.id);
+      if (!level) return;
+      const from = level.rooms.findIndex((r) => r.id === id);
+      const to = Math.max(0, Math.min(level.rooms.length - 1, Math.round(n) - first));
+      if (from < 0 || to === from) return;
+      const [room] = level.rooms.splice(from, 1);
+      level.rooms.splice(to, 0, room);
+    },
+    // Typing a number digit by digit is one undo step.
+    { key: `rnum:${id}` },
+  );
 }
 
 export function moveRoomOrder(id: string, delta: number) {
@@ -134,6 +138,7 @@ export function addCorridor(from: string, to: string): string | null {
     waypoints: [],
     label: '',
     doors: [],
+    lockedDoors: [],
     stairsTop: null,
     oneWayTo: null,
   };
@@ -160,6 +165,36 @@ function newestCorridorId(): string | undefined {
 export function setCorridorEnd(id: string, end: 'from' | 'to', anchor: Anchor | null) {
   editCorridor(id, (c) => {
     c[end === 'from' ? 'fromAnchor' : 'toAnchor'] = anchor;
+  });
+}
+
+/** Put both ends of a corridor back at their rooms' centres. */
+export function centreCorridorEnds(id: string) {
+  editCorridor(id, (c) => {
+    c.fromAnchor = null;
+    c.toAnchor = null;
+  });
+}
+
+/** Take out all of a corridor's bends. */
+export function straightenCorridor(id: string) {
+  editCorridor(id, (c) => {
+    c.waypoints = [];
+  });
+}
+
+/** Take out one bend of a corridor. */
+export function removeCorridorBend(id: string, index: number) {
+  editCorridor(id, (c) => {
+    c.waypoints.splice(index, 1);
+  });
+}
+
+/** Take out one corner of a polygon room (it keeps at least three). */
+export function deletePolygonPoint(id: string, index: number) {
+  st().changeLevel((l) => {
+    const r = l.rooms.find((x) => x.id === id);
+    if (r?.shape === 'polygon' && r.points.length > 3) r.points.splice(index, 1);
   });
 }
 
@@ -197,6 +232,35 @@ export function setCorridorDoor(id: string, roomId: string, on: boolean) {
     if (on) ends.add(roomId);
     else ends.delete(roomId);
     c.doors = [c.from, c.to].filter((r) => ends.has(r));
+    c.lockedDoors = c.lockedDoors.filter((r) => ends.has(r));
+  });
+}
+
+/** Lock or unlock the door where the corridor meets a room (only if there is a door there). */
+export function setCorridorDoorLocked(id: string, roomId: string, locked: boolean) {
+  editCorridor(id, (c) => {
+    if (!c.doors.includes(roomId)) return;
+    const set = new Set(c.lockedDoors);
+    if (locked) set.add(roomId);
+    else set.delete(roomId);
+    c.lockedDoors = [c.from, c.to].filter((r) => set.has(r));
+  });
+}
+
+export type DoorState = 'none' | 'door' | 'locked';
+
+/** No door, a door or a locked door where the corridor meets a room, as one undo step. */
+export function setCorridorDoorState(id: string, roomId: string, state: DoorState) {
+  editCorridor(id, (c) => {
+    if (roomId !== c.from && roomId !== c.to) return;
+    const doors = new Set(c.doors);
+    const locked = new Set(c.lockedDoors);
+    if (state === 'none') doors.delete(roomId);
+    else doors.add(roomId);
+    if (state === 'locked') locked.add(roomId);
+    else locked.delete(roomId);
+    c.doors = [c.from, c.to].filter((r) => doors.has(r));
+    c.lockedDoors = [c.from, c.to].filter((r) => locked.has(r) && doors.has(r));
   });
 }
 
@@ -455,6 +519,20 @@ export function deleteLevel(id: string): boolean {
 }
 
 /** Move a level up (-1) or down (+1); room numbers follow the new order. */
+/** Move a level to position n (1 is the first level). */
+export function setLevelNumber(id: string, n: number) {
+  st().change(
+    (d) => {
+      const from = d.levels.findIndex((l) => l.id === id);
+      const to = Math.max(0, Math.min(d.levels.length - 1, Math.round(n) - 1));
+      if (from < 0 || to === from) return;
+      const [level] = d.levels.splice(from, 1);
+      d.levels.splice(to, 0, level);
+    },
+    { key: `lnum:${id}` },
+  );
+}
+
 export function moveLevel(id: string, delta: number) {
   st().change((d) => {
     const from = d.levels.findIndex((l) => l.id === id);

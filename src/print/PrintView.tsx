@@ -29,7 +29,7 @@ function LevelPages({ doc, level, index }: { doc: MapDoc; level: Level; index: n
         <header className="print-header">
           {multi && (
             <div className="kicker">
-              {doc.title} · {levelName}
+              {doc.title}, {levelName}
             </div>
           )}
           <h1>{multi ? level.name.trim() || levelName : doc.title}</h1>

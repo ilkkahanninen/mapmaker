@@ -20,16 +20,19 @@ import {
   addRectRoom,
   addScribble,
   addStamp,
+  deletePolygonPoint,
   deleteSelection,
   duplicateSelection,
   nudgeSelection,
+  removeCorridorBend,
   restackStamp,
   setCorridorEnd,
 } from '../store/actions';
+import { LONG_TAP_MS, openContextMenu } from '../ui/ContextMenu';
 import { displayArrow, firstNumber, LEVEL_DOWN, LEVEL_UP, levelLinkArrows } from '../model/links';
 import { noticeAnchor, roomNotices } from '../model/notices';
 import { placeContents, roomContents, type RoomContents } from '../model/objects';
-import { currentLevel, useStore, type SelKind, type Tool, type View } from '../store/store';
+import { currentLevel, useStore, type MenuTarget, type SelKind, type Tool, type View } from '../store/store';
 import { SelectionOverlay } from './Handles';
 import { MapLayers } from './MapLayers';
 import { scribblePath } from './strokes';
@@ -62,6 +65,8 @@ type Preview =
   | { type: 'corridor'; from: Pt; to: Pt; target: Pt | null }
   | { type: 'pen'; points: StrokePoint[] }
   | null;
+
+const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'file']);
 
 const TOOL_KEYS: Record<string, Tool> = {
   v: 'select',
@@ -106,6 +111,9 @@ export function MapCanvas() {
   const [noticeRoom, setNoticeRoom] = useState<string | null>(null);
   const session = useRef<Session | null>(null);
   const lastDown = useRef({ t: 0, x: 0, y: 0 });
+  const lastPointerType = useRef('mouse');
+  /** A touch held still: when the timer fires, it opens the context menu. */
+  const longTap = useRef<{ timer: number; x: number; y: number } | null>(null);
   const polyRef = useRef(poly);
   polyRef.current = poly;
   const spaceRef = useRef(false);
@@ -197,19 +205,19 @@ export function MapCanvas() {
       const st = useStore.getState();
       const key = e.key.toLowerCase();
 
-      if (typing) {
-        if (e.key === 'Escape') el.blur();
-        return;
-      }
-      if (mod && key === 'z') {
+      // Undo and redo work everywhere except in text fields, which have their own undo
+      // (a focused checkbox, slider or menu in a panel doesn't block them).
+      const textField =
+        el.matches?.('textarea, [contenteditable="true"]') ||
+        (el instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(el.type));
+      if (mod && (key === 'z' || key === 'y') && !textField) {
         e.preventDefault();
-        if (e.shiftKey) st.redo();
+        if (key === 'y' || e.shiftKey) st.redo();
         else st.undo();
         return;
       }
-      if (mod && key === 'y') {
-        e.preventDefault();
-        st.redo();
+      if (typing) {
+        if (e.key === 'Escape') el.blur();
         return;
       }
       if (mod && key === 'd') {
@@ -309,7 +317,50 @@ export function MapCanvas() {
     setPanning(true);
   };
 
+  /** Open the context menu for what's under the pointer: a handle, a map item or the map itself. */
+  const openMenuAt = (x: number, y: number, el: Element) => {
+    const st = useStore.getState();
+    if (st.tool === 'polygon' && polyRef.current.length) return;
+    const sel = st.selection;
+    const handleEl = el.closest('[data-handle]') as SVGElement | null;
+    const hitEl = el.closest('[data-kind]') as SVGElement | null;
+    let target: MenuTarget;
+    if (handleEl && sel) {
+      const h = handleEl.dataset.handle;
+      const index = Number(handleEl.dataset.index);
+      if (h === 'vertex') target = { kind: 'vertex', id: sel.id, index };
+      else if (h === 'waypoint') target = { kind: 'waypoint', id: sel.id, index };
+      else if (h === 'end') target = { kind: 'end', id: sel.id, end: index === 0 ? 'from' : 'to' };
+      else target = sel;
+    } else if (hitEl && hitEl.dataset.kind !== 'background' && hitEl.dataset.id) {
+      target = { kind: hitEl.dataset.kind as SelKind, id: hitEl.dataset.id };
+      st.select(target);
+    } else {
+      st.select(null);
+      target = { kind: 'map' };
+    }
+    openContextMenu(x, y, target);
+  };
+
+  const cancelLongTap = () => {
+    if (longTap.current) clearTimeout(longTap.current.timer);
+    longTap.current = null;
+  };
+
+  const onContextMenu = (e: React.MouseEvent<SVGSVGElement>) => {
+    e.preventDefault();
+    // On touch screens the long tap opens the menu (see onPointerDown).
+    if (lastPointerType.current !== 'mouse') return;
+    session.current = null;
+    setPanning(false);
+    openMenuAt(e.clientX, e.clientY, e.target as Element);
+  };
+
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    lastPointerType.current = e.pointerType;
+    // A second finger is a gesture, not a long tap.
+    const secondTouch = !!longTap.current;
+    cancelLongTap();
     (document.activeElement as HTMLElement | null)?.blur?.();
     const st = useStore.getState();
     const svg = svgRef.current!;
@@ -331,6 +382,25 @@ export function MapCanvas() {
     const p = toWorld(e.clientX, e.clientY);
     const level = currentLevel(st);
 
+    // Holding a touch still opens the context menu, dropping whatever the touch started. Not
+    // where a touch makes something at once (placing an object, a polygon corner, a new corner
+    // or bend on an edge handle).
+    const h = handleEl?.dataset.handle;
+    if (e.pointerType !== 'mouse' && !secondTouch && st.tool !== 'stamp' && st.tool !== 'polygon' && h !== 'mid' && h !== 'wmid') {
+      const { clientX: x, clientY: y } = e;
+      longTap.current = {
+        x,
+        y,
+        timer: window.setTimeout(() => {
+          longTap.current = null;
+          if (session.current?.type === 'pan') setPanning(false);
+          session.current = null;
+          setPreview(null);
+          openMenuAt(x, y, target);
+        }, LONG_TAP_MS),
+      };
+    }
+
     switch (st.tool) {
       case 'select': {
         const sel = st.selection;
@@ -343,12 +413,8 @@ export function MapCanvas() {
               session.current = { type: 'resize', id: sel.id, dir: handleEl.dataset.dir!, orig: room, moved: false };
             }
           } else if (h === 'vertex') {
-            if (e.altKey || isDouble) {
-              st.changeLevel((d) => {
-                const r = d.rooms.find((x) => x.id === sel.id);
-                if (r?.shape === 'polygon' && r.points.length > 3) r.points.splice(index, 1);
-              });
-            } else session.current = { type: 'vertex', id: sel.id, index, moved: false };
+            if (e.altKey || isDouble) deletePolygonPoint(sel.id, index);
+            else session.current = { type: 'vertex', id: sel.id, index, moved: false };
           } else if (h === 'mid') {
             st.changeLevel((d) => {
               const r = d.rooms.find((x) => x.id === sel.id);
@@ -356,11 +422,8 @@ export function MapCanvas() {
             });
             session.current = { type: 'vertex', id: sel.id, index: index + 1, moved: true };
           } else if (h === 'waypoint') {
-            if (e.altKey || isDouble) {
-              st.changeLevel((d) => {
-                d.corridors.find((x) => x.id === sel.id)?.waypoints.splice(index, 1);
-              });
-            } else session.current = { type: 'waypoint', id: sel.id, index, moved: false };
+            if (e.altKey || isDouble) removeCorridorBend(sel.id, index);
+            else session.current = { type: 'waypoint', id: sel.id, index, moved: false };
           } else if (h === 'end') {
             const end = index === 0 ? 'from' : 'to';
             if (e.altKey || isDouble) setCorridorEnd(sel.id, end, null);
@@ -388,7 +451,7 @@ export function MapCanvas() {
           const orig = list.find((x) => x.id === hitId);
           if (!orig) return;
           st.select({ kind, id: hitId });
-          if (isDouble && kind === 'room') useStore.setState({ focusName: hitId });
+          if (isDouble && kind === 'room') useStore.setState({ focusName: hitId, roomTab: 'details' });
           const contents = kind === 'room' ? roomContents(level, hitId) : undefined;
           session.current = { type: 'move', kind, id: hitId, start: p, orig, contents, moved: false };
           return;
@@ -447,6 +510,8 @@ export function MapCanvas() {
   };
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const lt = longTap.current;
+    if (lt && Math.hypot(e.clientX - lt.x, e.clientY - lt.y) > 8) cancelLongTap();
     const s = session.current;
     const st = useStore.getState();
     if (!s) {
@@ -643,6 +708,7 @@ export function MapCanvas() {
   };
 
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    cancelLongTap();
     const s = session.current;
     session.current = null;
     if (!s) return;
@@ -676,6 +742,7 @@ export function MapCanvas() {
   };
 
   const onPointerCancel = () => {
+    cancelLongTap();
     if (session.current?.type === 'pan') setPanning(false);
     session.current = null;
     setPreview(null);
@@ -709,7 +776,7 @@ export function MapCanvas() {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={onContextMenu}
       >
         <g transform={`translate(${view.x} ${view.y}) scale(${z})`}>
           <MapLayers level={level} settings={doc.settings} firstNumber={first} />

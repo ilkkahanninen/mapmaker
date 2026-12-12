@@ -126,6 +126,8 @@ export interface DoorPlacement {
   angle: number;
   length: number;
   thickness: number;
+  /** Drawn as a solid door with a keyhole. */
+  locked?: boolean;
 }
 
 /**
@@ -169,14 +171,21 @@ export function doorsTouch(a: DoorPlacement, b: DoorPlacement, margin = 2): bool
  * than a door's thickness would be left between them, they are joined into one door in the middle.
  */
 export function corridorDoors(c: Corridor, g: CorridorGeometry): DoorPlacement[] {
-  const doors = [c.doors.includes(c.from) && g.joins.from, c.doors.includes(c.to) && g.joins.to].flatMap((j) =>
-    j ? [doorPlacement(j, c.width)] : [],
+  const ends = [
+    [c.from, g.joins.from],
+    [c.to, g.joins.to],
+  ] as const;
+  const doors = ends.flatMap(([room, j]) =>
+    c.doors.includes(room) && j ? [{ ...doorPlacement(j, c.width), locked: c.lockedDoors.includes(room) }] : [],
   );
   if (doors.length < 2) return doors;
   const [a, b] = doors;
   if (!doorsTouch(a, b, Math.min(a.thickness, b.thickness))) return doors;
   // A door is the same both ways round, so the first door's angle will do for the joined one.
-  return [{ ...a, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, length: Math.max(a.length, b.length) }];
+  // It is locked if either of the two was.
+  return [
+    { ...a, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, length: Math.max(a.length, b.length), locked: a.locked || b.locked },
+  ];
 }
 
 /**
@@ -238,7 +247,17 @@ export function oneWayArrow(visible: Pt[], forward: boolean): { x: number; y: nu
  */
 export function corridorFeatures(c: Corridor, toward: string, doorCount = c.doors.length): string[] {
   const features: string[] = [];
-  if (doorCount) features.push(doorCount > 1 ? 'doors' : 'door');
+  const locked = (room: string) => c.lockedDoors.includes(room);
+  if (doorCount === 1) {
+    // A single door, or the two joined into one: locked if any of them is.
+    features.push(c.doors.some(locked) ? 'locked door' : 'door');
+  } else if (doorCount > 1) {
+    const near = locked(toward === c.to ? c.from : c.to);
+    const far = locked(toward);
+    features.push(
+      near && far ? 'locked doors' : near ? 'doors with the near one locked' : far ? 'doors with the far one locked' : 'doors',
+    );
+  }
   if (c.stairsTop) features.push(c.stairsTop === toward ? 'stairs up' : 'stairs down');
   if (c.oneWayTo) features.push(c.oneWayTo === toward ? 'one-way out' : 'one-way in');
   return features;

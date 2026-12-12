@@ -1,34 +1,44 @@
-import { useState } from 'react';
-import { createEmptyDoc } from '../model/types';
-import { exportJson, importJson, pickFile } from '../store/persistence';
 import { useStore } from '../store/store';
+import { closeContextMenu, openContextMenu } from './ContextMenu';
+
+type MenuKind = 'file' | 'edit';
+
+/** A top bar dropdown: click to open or close; while one is open, hovering another switches to it. */
+function MenuBarButton({ kind, label }: { kind: MenuKind; label: string }) {
+  const openKind = useStore((s) => {
+    const k = s.contextMenu?.target.kind;
+    return k === 'file' || k === 'edit' ? k : null;
+  });
+  const open = openKind === kind;
+  const show = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    openContextMenu(r.left, r.bottom + 4, { kind });
+  };
+  return (
+    <button
+      className={`menubar-button${open ? ' open' : ''}`}
+      data-menu-owner={kind}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      onClick={(e) => (open ? closeContextMenu() : show(e.currentTarget))}
+      onPointerEnter={(e) => openKind && !open && show(e.currentTarget)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          show(e.currentTarget);
+        }
+      }}
+    >
+      {label}
+    </button>
+  );
+}
 
 export function TopBar({ onPrint }: { onPrint: () => void }) {
   const title = useStore((s) => s.doc.title);
-  const canUndo = useStore((s) => s.past.length > 0);
-  const canRedo = useStore((s) => s.future.length > 0);
   const zoom = useStore((s) => s.view.zoom);
   const snap = useStore((s) => s.snap);
-  const [error, setError] = useState<string | null>(null);
   const st = useStore.getState;
-
-  const newMap = () => {
-    if (!confirm('Start a new map? The current map can be brought back with Undo.')) return;
-    st().replaceDoc(createEmptyDoc(), true);
-    st().requestFit();
-  };
-
-  const open = async () => {
-    const file = await pickFile('.json,application/json');
-    if (!file) return;
-    try {
-      setError(null);
-      st().replaceDoc(await importJson(file), true);
-      st().requestFit();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not open that file.');
-    }
-  };
 
   const zoomBy = (k: number) => {
     const v = st().view;
@@ -55,25 +65,10 @@ export function TopBar({ onPrint }: { onPrint: () => void }) {
           )
         }
       />
-      <div className="group">
-        <button onClick={newMap}>New</button>
-        <button onClick={open}>Open…</button>
-        <button onClick={() => exportJson(st().doc)} title="Download the map as a .json file">
-          Save
-        </button>
-      </div>
-      <div className="group">
-        <button className="icon" onClick={() => st().undo()} disabled={!canUndo} title="Undo (⌘Z)" aria-label="Undo">
-          <svg width={16} height={16} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M5.5 3.5 L2.5 6.5 L5.5 9.5 M2.5 6.5 H10 a3.5 3.5 0 0 1 0 7 H7" />
-          </svg>
-        </button>
-        <button className="icon" onClick={() => st().redo()} disabled={!canRedo} title="Redo (⇧⌘Z)" aria-label="Redo">
-          <svg width={16} height={16} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M10.5 3.5 L13.5 6.5 L10.5 9.5 M13.5 6.5 H6 a3.5 3.5 0 0 0 0 7 H9" />
-          </svg>
-        </button>
-      </div>
+      <nav className="menubar" aria-label="Menus">
+        <MenuBarButton kind="file" label="File" />
+        <MenuBarButton kind="edit" label="Edit" />
+      </nav>
       <div className="group">
         <button onClick={() => zoomBy(0.8)} title="Zoom out (−)">
           −
@@ -94,7 +89,6 @@ export function TopBar({ onPrint }: { onPrint: () => void }) {
           Snap
         </button>
       </div>
-      {error && <span className="error small">{error}</span>}
       <div className="spacer" />
       <button className="primary" onClick={onPrint}>
         Print…

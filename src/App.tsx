@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { MapCanvas } from './canvas/MapCanvas';
 import { PrintView } from './print/PrintView';
 import { useStore } from './store/store';
+import { ContextMenu } from './ui/ContextMenu';
 import { Inspector } from './ui/Inspector';
 import { LevelTabs } from './ui/LevelTabs';
 import { ToolOptions, Toolbar } from './ui/Toolbar';
@@ -26,7 +27,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.title = doc.title ? `${doc.title} · Mapmaker` : 'Mapmaker';
+    document.title = doc.title ? `${doc.title} – Mapmaker` : 'Mapmaker';
   }, [doc.title]);
 
   const print = () => {
@@ -48,6 +49,7 @@ export function App() {
           <Inspector />
         </div>
       </div>
+      <ContextMenu />
       {printing && <PrintView doc={doc} />}
     </>
   );

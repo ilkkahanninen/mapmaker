@@ -3,9 +3,30 @@ import { produce, type Draft } from 'immer';
 import { createEmptyDoc, type Level, type MapDoc, type StampKind } from '../model/types';
 
 export type Tool = 'select' | 'rect' | 'polygon' | 'corridor' | 'pen' | 'stamp' | 'background';
+/** The tabs of the Level panel. */
+export type LevelTab = 'level' | 'rooms' | 'events' | 'background' | 'map';
+/** The tabs of the Room panel. */
+export type RoomTab = 'details' | 'adversaries' | 'links';
 export type SelKind = 'room' | 'corridor' | 'stamp' | 'scribble';
 /** Always refers to something on the current level. */
 export type Selection = { kind: SelKind; id: string } | null;
+
+/** What a context menu (right-click or long tap) was opened on. */
+export type MenuTarget =
+  | { kind: SelKind; id: string }
+  | { kind: 'vertex'; id: string; index: number }
+  | { kind: 'waypoint'; id: string; index: number }
+  | { kind: 'end'; id: string; end: 'from' | 'to' }
+  | { kind: 'map' }
+  | { kind: 'level'; id: string }
+  /** The top bar's dropdowns. */
+  | { kind: 'file' }
+  | { kind: 'edit' };
+export interface ContextMenuState {
+  x: number;
+  y: number;
+  target: MenuTarget;
+}
 
 /** screen = world * zoom + (x, y) */
 export interface View {
@@ -50,6 +71,12 @@ export interface State {
   focusName: string | null;
   /** The corridor added last in this session; its width is the width for the next corridor. */
   lastCorridorId: string | null;
+  /** The open tab of the Level panel (UI state, kept while selecting things and switching levels). */
+  levelTab: LevelTab;
+  /** The open context menu, if any (UI state). */
+  contextMenu: ContextMenuState | null;
+  /** The open tab of the Room panel (UI state, kept while moving between rooms). */
+  roomTab: RoomTab;
 
   change: (recipe: (d: Draft<MapDoc>) => void, opts?: ChangeOpts) => void;
   /** change() scoped to the current level. */
@@ -126,6 +153,9 @@ export const useStore = create<State>()((set, get) => {
     fitRequest: 0,
     focusName: null,
     lastCorridorId: null,
+    levelTab: 'level',
+    roomTab: 'details',
+    contextMenu: null,
 
     change(recipe, opts = {}) {
       const { history = true, key } = opts;
@@ -183,6 +213,7 @@ export const useStore = create<State>()((set, get) => {
         levelId: doc.levels[0].id,
         levelViews: {},
         lastCorridorId: null,
+        contextMenu: null,
       });
     },
 

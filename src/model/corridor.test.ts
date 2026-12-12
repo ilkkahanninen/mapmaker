@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   corridorDoors,
+  corridorFeatures,
   corridorGeometry,
   doorPlacement,
   doorsTouch,
@@ -32,6 +33,7 @@ const corridor = (patch: Partial<Corridor> = {}): Corridor => ({
   waypoints: [],
   label: '',
   doors: [],
+  lockedDoors: [],
   stairsTop: null,
   oneWayTo: null,
   ...patch,
@@ -214,5 +216,30 @@ describe('corridor ends away from the centre', () => {
     const c = corridor({ fromAnchor: { u: 0.95, v: 0.5 }, doors: ['a'] });
     const [door] = corridorDoors(c, corridorGeometry(level(hall, below), c)!);
     expect(door).toMatchObject({ x: 380, y: 40 });
+  });
+});
+
+describe('locked doors', () => {
+  const doorsBetween = (gap: number, lockedDoors: string[]) => {
+    const c = corridor({ doors: ['a', 'b'], lockedDoors });
+    return corridorDoors(c, corridorGeometry(level(room('a', 0, 0), room('b', 100 + gap, 0)), c)!);
+  };
+
+  it('are marked on the door at their own end', () => {
+    expect(doorsBetween(40, ['b']).map((d) => d.locked)).toEqual([false, true]);
+  });
+
+  it('lock the joined door when either end is locked', () => {
+    expect(doorsBetween(10, ['a'])).toMatchObject([{ locked: true }]);
+    expect(doorsBetween(10, [])).toMatchObject([{ locked: false }]);
+  });
+
+  it('are described from each room, near and far', () => {
+    const c = corridor({ doors: ['a', 'b'], lockedDoors: ['a'] });
+    expect(corridorFeatures(c, 'b')).toEqual(['doors with the near one locked']); // seen from a
+    expect(corridorFeatures(c, 'a')).toEqual(['doors with the far one locked']); // seen from b
+    expect(corridorFeatures({ ...c, lockedDoors: ['a', 'b'] }, 'b')).toEqual(['locked doors']);
+    expect(corridorFeatures(c, 'b', 1)).toEqual(['locked door']); // joined into one
+    expect(corridorFeatures(corridor({ doors: ['b'], lockedDoors: ['b'] }), 'a')).toEqual(['locked door']);
   });
 });

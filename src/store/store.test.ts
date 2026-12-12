@@ -4,6 +4,11 @@ import { createEmptyDoc } from '../model/types';
 import {
   addAdversary,
   addCorridor,
+  addPolyRoom,
+  centreCorridorEnds,
+  deletePolygonPoint,
+  removeCorridorBend,
+  straightenCorridor,
   addEventTable,
   addLevel,
   addLevelLink,
@@ -17,6 +22,7 @@ import {
   moveAdversary,
   moveEventTable,
   moveLevel,
+  setLevelNumber,
   moveRoomOrder,
   nudgeSelection,
   removeAdversary,
@@ -24,6 +30,8 @@ import {
   removeLevelLink,
   restackStamp,
   setCorridorDoor,
+  setCorridorDoorLocked,
+  setCorridorDoorState,
   setCorridorOneWay,
   setCorridorStairs,
   setCorridorWidth,
@@ -409,5 +417,113 @@ describe('objects', () => {
     restackStamp(a, 'front'); // already on top: no extra undo step
     st().undo();
     expect(order()).toEqual([a, b]);
+  });
+});
+
+describe('locked doors', () => {
+  it('can only lock an existing door, and go when the door goes', () => {
+    const a = addRectRoom(0, 0, 50, 50);
+    const b = addRectRoom(100, 0, 50, 50);
+    const c = addCorridor(a, b)!;
+    const get = () => level().corridors.find((x) => x.id === c)!;
+    expect(get().lockedDoors).toEqual([]);
+    setCorridorDoorLocked(c, a, true);
+    expect(get().lockedDoors).toEqual([]); // no door there yet
+    setCorridorDoor(c, a, true);
+    setCorridorDoor(c, b, true);
+    setCorridorDoorLocked(c, b, true);
+    setCorridorDoorLocked(c, a, true);
+    expect(get().lockedDoors).toEqual([a, b]);
+    setCorridorDoorLocked(c, a, false);
+    expect(get().lockedDoors).toEqual([b]);
+    setCorridorDoor(c, b, false);
+    expect(get().lockedDoors).toEqual([]);
+    st().undo();
+    expect(get()).toMatchObject({ doors: [a, b], lockedDoors: [b] });
+  });
+});
+
+describe('level numbers', () => {
+  it('move a level to a position, clamped, typing coalesced into one undo step', () => {
+    const a = level().id;
+    const b = addLevel();
+    const c = addLevel();
+    const order = () => st().doc.levels.map((l) => l.id);
+    setLevelNumber(a, 3);
+    expect(order()).toEqual([b, c, a]);
+    setLevelNumber(a, 9);
+    expect(order()).toEqual([b, c, a]);
+    setLevelNumber(a, 1);
+    st().undo();
+    expect(order()).toEqual([a, b, c]);
+  });
+});
+
+describe('corridor door state', () => {
+  it('sets no door, a door or a locked door in one undo step', () => {
+    const a = addRectRoom(0, 0, 40, 40);
+    const b = addRectRoom(100, 0, 40, 40);
+    const id = addCorridor(a, b)!;
+    const c = () => level().corridors.find((x) => x.id === id)!;
+    setCorridorDoorState(id, b, 'locked');
+    expect(c().doors).toEqual([b]);
+    expect(c().lockedDoors).toEqual([b]);
+    setCorridorDoorState(id, b, 'door');
+    expect(c().lockedDoors).toEqual([]);
+    setCorridorDoorState(id, a, 'locked');
+    setCorridorDoorState(id, a, 'none');
+    expect(c().doors).toEqual([b]);
+    expect(c().lockedDoors).toEqual([]);
+    st().undo();
+    expect(c().doors).toEqual([a, b]);
+    expect(c().lockedDoors).toEqual([a]);
+    setCorridorDoorState(id, 'elsewhere', 'door');
+    expect(c().doors).toEqual([a, b]);
+  });
+});
+
+describe('context menu commands', () => {
+  it('straighten a corridor, remove one bend, centre both ends', () => {
+    const a = addRectRoom(0, 0, 40, 40);
+    const b = addRectRoom(200, 0, 40, 40);
+    const id = addCorridor(a, b)!;
+    const c = () => level().corridors.find((x) => x.id === id)!;
+    st().changeLevel((l) => {
+      const x = l.corridors.find((k) => k.id === id)!;
+      x.waypoints = [{ x: 80, y: 60 }, { x: 120, y: 60 }, { x: 160, y: 60 }];
+      x.fromAnchor = { u: 0.9, v: 0.5 };
+      x.toAnchor = { u: 0.1, v: 0.5 };
+    });
+    removeCorridorBend(id, 1);
+    expect(c().waypoints).toEqual([{ x: 80, y: 60 }, { x: 160, y: 60 }]);
+    straightenCorridor(id);
+    expect(c().waypoints).toEqual([]);
+    centreCorridorEnds(id);
+    expect(c().fromAnchor).toBeNull();
+    expect(c().toAnchor).toBeNull();
+    st().undo();
+    expect(c().fromAnchor).toEqual({ u: 0.9, v: 0.5 });
+    expect(c().toAnchor).toEqual({ u: 0.1, v: 0.5 });
+  });
+
+  it('delete a polygon corner, keeping at least three', () => {
+    const id = addPolyRoom([
+      { x: 0, y: 0 },
+      { x: 50, y: 0 },
+      { x: 50, y: 50 },
+      { x: 0, y: 50 },
+    ]);
+    const pts = () => {
+      const r = level().rooms.find((x) => x.id === id)!;
+      return r.shape === 'polygon' ? r.points : [];
+    };
+    deletePolygonPoint(id, 1);
+    expect(pts()).toEqual([
+      { x: 0, y: 0 },
+      { x: 50, y: 50 },
+      { x: 0, y: 50 },
+    ]);
+    deletePolygonPoint(id, 0);
+    expect(pts()).toHaveLength(3);
   });
 });

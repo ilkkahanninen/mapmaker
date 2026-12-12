@@ -35,6 +35,21 @@ const StampShape = memo(function StampShape({ stamp, ink, paper }: { stamp: Stam
 function CorridorDoor({ door, ink, paper }: { door: DoorPlacement; ink: string; paper: string }) {
   const l = door.length / 2;
   const t = door.thickness / 2;
+  const outline = `M${-l} ${-t} L${l + 0.2} ${-t + 0.2} L${l} ${t} L${-l - 0.1} ${t - 0.2} Z`;
+  if (door.locked) {
+    // Like the Locked door object: solid ink with a paper keyhole.
+    const k = t / 5;
+    return (
+      <g transform={`translate(${door.x} ${door.y}) rotate(${door.angle})`} strokeLinejoin="round" data-feature="door" data-locked="true">
+        <path d={outline} fill={ink} stroke={ink} strokeWidth={1.8} />
+        {/* The keyhole stays upright on the page, whichever way the wall runs. */}
+        <g transform={`rotate(${-door.angle})`}>
+          <circle cx={0} cy={-1 * k} r={1.7 * k} fill={paper} />
+          <path d={`M${-0.9 * k} ${-0.5 * k} L${-1.3 * k} ${2.8 * k} H${1.3 * k} L${0.9 * k} ${-0.5 * k} Z`} fill={paper} />
+        </g>
+      </g>
+    );
+  }
   const planks = Math.max(1, Math.round(door.length / 4.4) - 1);
   let d = '';
   for (let k = 1; k <= planks; k++) {
@@ -43,7 +58,7 @@ function CorridorDoor({ door, ink, paper }: { door: DoorPlacement; ink: string; 
   }
   return (
     <g transform={`translate(${door.x} ${door.y}) rotate(${door.angle})`} stroke={ink} strokeLinejoin="round" data-feature="door">
-      <path d={`M${-l} ${-t} L${l + 0.2} ${-t + 0.2} L${l} ${t} L${-l - 0.1} ${t - 0.2} Z`} fill={paper} strokeWidth={1.8} />
+      <path d={outline} fill={paper} strokeWidth={1.8} />
       <path d={d} strokeWidth={0.9} strokeLinecap="round" fill="none" />
     </g>
   );

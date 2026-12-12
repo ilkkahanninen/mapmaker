@@ -172,6 +172,21 @@ textarea {
   align-items: center;
   gap: 4px;
 }
+.menubar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.menubar-button {
+  border-color: transparent;
+  background: none;
+  padding: 4px 9px;
+}
+.menubar-button:hover:not(:disabled),
+.menubar-button.open {
+  border-color: transparent;
+  background: var(--accent-soft);
+}
 .topbar .zoom {
   min-width: 44px;
   text-align: center;
@@ -281,6 +296,60 @@ textarea {
   background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.2px);
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* ---------- Context menu (right-click / long tap) ---------- */
+
+.context-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 190px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(30, 20, 10, 0.22);
+  outline: none;
+}
+.context-menu button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  text-align: left;
+  white-space: nowrap;
+}
+.context-menu button:hover:not(:disabled),
+.context-menu button:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+.context-menu button:disabled {
+  color: var(--ui-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+.context-menu kbd {
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+.context-menu .menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--ui-border);
+}
+.level-tabs .level-tab {
+  -webkit-touch-callout: none;
 }
 
 .floating {
@@ -300,11 +369,6 @@ textarea {
   padding: 6px 12px;
   white-space: nowrap;
   max-width: calc(100% - 20px);
-}
-.tool-options .hint {
-  color: var(--ui-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .tool-options label {
   display: flex;
@@ -431,6 +495,29 @@ textarea {
   align-items: center;
   gap: 6px;
 }
+.panel-head .head-select {
+  width: auto;
+  field-sizing: content;
+  min-width: 0;
+  margin-left: -5px;
+  padding: 0 26px 0 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23857a6a' stroke-width='1.5'/%3E%3C/svg%3E")
+    no-repeat right 8px center;
+  appearance: none;
+  cursor: pointer;
+  color: inherit;
+  font-family: var(--heading);
+  font-weight: 600;
+  font-size: 20px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.panel-head .head-select:hover {
+  border-color: var(--ui-border);
+}
 .panel-head h2 {
   margin: 0;
   font-family: var(--heading);
@@ -442,21 +529,48 @@ textarea {
 .panel-head button {
   padding: 2px 8px;
 }
-.panel-head .num-input {
-  width: 56px !important;
-  text-align: center;
-}
-.room-badge {
+.num-badge {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
   font-family: 'Courier Prime', monospace;
   font-size: 18px;
   font-weight: 700;
+  line-height: 1.3;
   background: #f1ead9;
   border: 1px solid var(--ui-border);
   border-radius: 4px;
   min-width: 32px;
   padding: 1px 6px;
-  text-align: center;
   box-shadow: 1px 2px 3px rgba(40, 25, 10, 0.2);
+  cursor: text;
+}
+.num-badge:hover:not(.fixed) {
+  border-color: var(--ui-muted);
+}
+.num-badge:focus-within {
+  outline: 2px solid var(--accent-soft);
+  border-color: var(--accent);
+}
+.num-badge.fixed {
+  cursor: default;
+}
+.num-badge input[type='number'][aria-label] {
+  border: none;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+  outline: none;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.num-badge input[type='number'][aria-label]::-webkit-inner-spin-button,
+.num-badge input[type='number'][aria-label]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 .field {
   display: flex;
@@ -491,13 +605,16 @@ textarea {
   gap: 8px;
   min-height: 28px;
 }
-.feature-row .check {
-  flex: none;
+.feature-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .feature-row select {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
+  width: 160px;
 }
 .actions {
   display: flex;
@@ -514,6 +631,40 @@ textarea {
   padding-right: 2px;
   white-space: nowrap;
 }
+.tabs-bar {
+  display: flex;
+  border-bottom: 1px solid var(--ui-border);
+  margin: 0 -4px;
+}
+.tabs-bar button {
+  flex: 1 1 auto;
+  padding: 6px 4px 5px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  margin-bottom: -1px;
+  background: none;
+  font-family: var(--heading);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-muted);
+}
+.tabs-bar button:hover:not(:disabled) {
+  background: none;
+  color: var(--ui-text);
+}
+.tabs-bar button.active {
+  color: var(--ui-text);
+  border-bottom-color: var(--accent);
+}
+.tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .section {
   border-top: 1px solid var(--ui-border);
   padding-top: 12px;
@@ -549,6 +700,24 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+.room-list button.link {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+}
+.room-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.room-meta {
+  flex: none;
+  margin-left: auto;
+  padding-left: 10px;
+  color: var(--ui-muted);
+  font-size: 12px;
 }
 .room-num {
   font-family: 'Courier Prime', monospace;
@@ -689,13 +858,10 @@ textarea {
   color: var(--ui-muted);
 }
 .level-link-picker {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  color: var(--ui-muted);
 }
-.level-link-picker .row {
-  display: flex;
-  gap: 4px;
+.level-link-picker:hover {
+  color: var(--ui-text);
 }
 
 /* The print view only exists while printing. */

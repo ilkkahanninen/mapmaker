@@ -23,9 +23,9 @@ function sample(): MapDoc {
   const l1 = doc.levels[0];
   l1.rooms = [room('a', 0, 0, 'The Pit'), room('b', 200, 0, 'Alcove'), room('c', 0, 200)];
   l1.corridors = [
-    { id: 'ab', from: 'a', to: 'b', width: 20, fromAnchor: null, toAnchor: null, waypoints: [], label: 'Crawlway', doors: [], stairsTop: null, oneWayTo: null },
+    { id: 'ab', from: 'a', to: 'b', width: 20, fromAnchor: null, toAnchor: null, waypoints: [], label: 'Crawlway', doors: [], lockedDoors: [], stairsTop: null, oneWayTo: null },
     // Leaves c going right before turning up to a.
-    { id: 'ca', from: 'c', to: 'a', width: 20, fromAnchor: null, toAnchor: null, waypoints: [{ x: 120, y: 220 }, { x: 120, y: 20 }], label: '', doors: [], stairsTop: null, oneWayTo: null },
+    { id: 'ca', from: 'c', to: 'a', width: 20, fromAnchor: null, toAnchor: null, waypoints: [{ x: 120, y: 220 }, { x: 120, y: 20 }], label: '', doors: [], lockedDoors: [], stairsTop: null, oneWayTo: null },
   ];
   const l2 = createLevel('The Undercroft');
   l2.rooms = [room('d', 0, 0, 'Cellar'), room('e', 200, 0)];
@@ -126,6 +126,14 @@ describe('corridor features in the key', () => {
     expect(roomLinks({ ...doc }, 'a').find((l) => l.id === 'ab')!.features[0]).toBe('doors');
   });
 
+  it('say which doors are locked in the key', () => {
+    const doc = sample();
+    const ab = doc.levels[0].corridors[0];
+    ab.doors = ['a'];
+    ab.lockedDoors = ['a'];
+    expect(roomLinks(doc, 'b').find((l) => l.id === 'ab')!.features).toEqual(['locked door']);
+  });
+
   it('say "door" when a short corridor shows only one of its two doors', () => {
     const doc = sample();
     (doc.levels[0].rooms[1] as RectRoom).x = 44; // Alcove right next to The Pit (a is 40 wide)
@@ -147,7 +155,7 @@ describe('corridor ends', () => {
     const l = doc.levels[0];
     const hall = { ...room('h', 0, 0, 'Hall'), w: 400 };
     l.rooms = [hall, room('s', 360, 200, 'Side')];
-    const c = { id: 'hs', from: 'h', to: 's', width: 20, fromAnchor: null, toAnchor: null, waypoints: [], label: '', doors: [], stairsTop: null, oneWayTo: null };
+    const c = { id: 'hs', from: 'h', to: 's', width: 20, fromAnchor: null, toAnchor: null, waypoints: [], label: '', doors: [], lockedDoors: [], stairsTop: null, oneWayTo: null };
     l.corridors = [c];
     expect(roomLinks(doc, 'h')[0].arrow).toBe('↘');
     l.corridors = [{ ...c, fromAnchor: { u: 0.95, v: 0.5 } }];

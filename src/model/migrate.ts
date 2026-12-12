@@ -76,6 +76,7 @@ function normalizeCorridor(raw: Partial<Corridor>): Corridor {
     waypoints: arr(raw.waypoints),
     label: str(raw.label),
     doors: [...new Set([from, to])].filter((id) => doors.includes(id)),
+    lockedDoors: [...new Set([from, to])].filter((id) => doors.includes(id) && arr(raw.lockedDoors).includes(id)),
     stairsTop: end(raw.stairsTop),
     oneWayTo: end(raw.oneWayTo),
   };
