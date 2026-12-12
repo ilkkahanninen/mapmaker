@@ -27,6 +27,8 @@ const corridor = (patch: Partial<Corridor> = {}): Corridor => ({
   from: 'a',
   to: 'b',
   width: 20,
+  fromAnchor: null,
+  toAnchor: null,
   waypoints: [],
   label: '',
   doors: [],
@@ -192,5 +194,25 @@ describe('oneWayArrow', () => {
     expect(oneWayArrow(bent, true)).toEqual({ x: 100, y: 0, angle: 0 });
     expect(oneWayArrow([{ x: 0, y: 0 }, { x: 0, y: 40 }], false)).toEqual({ x: 0, y: 20, angle: -90 });
     expect(oneWayArrow([], true)).toBeNull();
+  });
+});
+
+describe('corridor ends away from the centre', () => {
+  // A long hall with a room below its east end.
+  const hall = room('a', 0, 0, 400, 40);
+  const below = room('b', 360, 200, 40, 40);
+
+  it('leave the hall where the end is placed, and follow when it is resized', () => {
+    const c = corridor({ fromAnchor: { u: 0.95, v: 0.5 } });
+    const g = corridorGeometry(level(hall, below), c)!;
+    expect(g.joins.from!.pt).toEqual({ x: 380, y: 40 }); // straight down out of the bottom wall
+    const wider = corridorGeometry(level({ ...hall, w: 800 }, below), c)!;
+    near(wider.pts[0].x, 760);
+  });
+
+  it('put doors at the new place', () => {
+    const c = corridor({ fromAnchor: { u: 0.95, v: 0.5 }, doors: ['a'] });
+    const [door] = corridorDoors(c, corridorGeometry(level(hall, below), c)!);
+    expect(door).toMatchObject({ x: 380, y: 40 });
   });
 });

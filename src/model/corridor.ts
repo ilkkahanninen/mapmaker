@@ -1,4 +1,4 @@
-import { clamp, dist, labelPoint, roomOutline } from './geometry';
+import { clamp, corridorEnd, dist, roomOutline } from './geometry';
 import type { Corridor, Level, Pt } from './types';
 
 /** Where a corridor's centre line crosses a room's wall. */
@@ -111,7 +111,7 @@ export function corridorGeometry(level: Level, c: Corridor): CorridorGeometry | 
   const a = level.rooms.find((r) => r.id === c.from);
   const b = level.rooms.find((r) => r.id === c.to);
   if (!a || !b) return null;
-  const pts = [labelPoint(a), ...c.waypoints, labelPoint(b)];
+  const pts = [corridorEnd(a, c.fromAnchor, c.width / 2), ...c.waypoints, corridorEnd(b, c.toAnchor, c.width / 2)];
   const total = polylineLength(pts);
   const from = firstCrossing(pts, roomOutline(a));
   const back = firstCrossing([...pts].reverse(), roomOutline(b));

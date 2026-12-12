@@ -1,5 +1,5 @@
 import polylabel from 'polylabel';
-import type { Level, Pt, RectRoom, Room } from './types';
+import type { Anchor, Level, Pt, RectRoom, Room } from './types';
 
 export interface BBox {
   minX: number;
@@ -112,6 +112,102 @@ export function polylinePath(pts: Pt[]): string {
 
 export function polygonPath(pts: Pt[]): string {
   return pts.length ? `${polylinePath(pts)} Z` : '';
+}
+
+/** The least distance a corridor end is kept from the walls, so the corridor still crosses them. */
+const END_INSET = 1;
+
+interface WallPoint {
+  pt: Pt;
+  /** Unit normal of the wall (either side). */
+  n: Pt;
+  dist: number;
+}
+
+/** The nearest point on each wall of a polygon, nearest first. */
+function wallsByDistance(outline: Pt[], p: Pt): WallPoint[] {
+  const out: WallPoint[] = [];
+  for (let i = 0; i < outline.length; i++) {
+    const a = outline[i];
+    const b = outline[(i + 1) % outline.length];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len === 0) continue;
+    const t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (len * len), 0, 1);
+    const pt = { x: a.x + t * dx, y: a.y + t * dy };
+    out.push({ pt, n: { x: -dy / len, y: dx / len }, dist: dist(p, pt) });
+  }
+  return out.sort((x, y) => x.dist - y.dist);
+}
+
+/**
+ * Move p inside the polygon to at least d from its walls, by stepping in from the nearest wall
+ * (a few times over, for corners). Null if that doesn't settle.
+ */
+function pushInside(outline: Pt[], p: Pt, d: number): Pt | null {
+  let q = p;
+  for (let i = 0; i < 4; i++) {
+    const walls = wallsByDistance(outline, q);
+    if (!walls.length) return null;
+    if (walls[0].dist >= d - 1e-6 && pointInPolygon(q, outline)) return q;
+    const next = walls
+      .slice(0, 3)
+      .flatMap((w) => [d, -d].map((k) => ({ x: w.pt.x + w.n.x * k, y: w.pt.y + w.n.y * k })))
+      .find((c) => pointInPolygon(c, outline));
+    if (!next) return null;
+    q = next;
+  }
+  return null;
+}
+
+/**
+ * A corridor end placed at p, kept inside the room and `inset` from its walls (half the corridor's
+ * width, so the corridor doesn't show outside the room). In a room too narrow for that it is
+ * kept 1 unit in, and failing everything it goes to the room's centre.
+ */
+export function keepInside(r: Room, p: Pt, inset = END_INSET): Pt {
+  if (r.shape === 'rect') {
+    const ix = Math.min(Math.max(inset, END_INSET), r.w / 2);
+    const iy = Math.min(Math.max(inset, END_INSET), r.h / 2);
+    return { x: clamp(p.x, r.x + ix, r.x + r.w - ix), y: clamp(p.y, r.y + iy, r.y + r.h - iy) };
+  }
+  const outline = roomOutline(r);
+  for (const d of inset > END_INSET ? [inset, END_INSET] : [END_INSET]) {
+    const q = pushInside(outline, p, d);
+    if (q) return q;
+  }
+  // Last resort: as far from the centre towards p as stays inside.
+  const centre = labelPoint(r);
+  let best = centre;
+  for (let k = 1; k <= 64; k++) {
+    const c = { x: centre.x + ((p.x - centre.x) * k) / 64, y: centre.y + ((p.y - centre.y) * k) / 64 };
+    if (!pointInPolygon(c, outline) || wallsByDistance(outline, c)[0].dist < END_INSET) break;
+    best = c;
+  }
+  return best;
+}
+
+/**
+ * The point a corridor end sits at in a room: its anchor, or the room's centre (label point)
+ * when it has none. An anchored end is always inside the room and `inset` from its walls, also
+ * after the room is reshaped or the corridor widened.
+ */
+export function corridorEnd(r: Room, anchor: Anchor | null, inset = END_INSET): Pt {
+  if (!anchor) return labelPoint(r);
+  const b = bboxOf(roomOutline(r));
+  const p = { x: b.minX + anchor.u * (b.maxX - b.minX), y: b.minY + anchor.v * (b.maxY - b.minY) };
+  return keepInside(r, p, inset);
+}
+
+/** The anchor that puts a corridor end at p, or as near p as it can be inside the room. */
+export function anchorAt(r: Room, p: Pt, inset = END_INSET): Anchor | null {
+  const b = bboxOf(roomOutline(r));
+  const w = b.maxX - b.minX;
+  const h = b.maxY - b.minY;
+  if (!(w > 0 && h > 0)) return null;
+  const q = keepInside(r, p, inset);
+  return { u: clamp((q.x - b.minX) / w, 0, 1), v: clamp((q.y - b.minY) / h, 0, 1) };
 }
 
 export function roomAt(level: Level, p: Pt): Room | undefined {

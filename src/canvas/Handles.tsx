@@ -57,6 +57,20 @@ export function SelectionOverlay({
       {...props}
     />
   );
+  const diamond = (p: Pt, props: Record<string, unknown>, key: string | number) => (
+    <rect
+      key={key}
+      x={p.x - hs}
+      y={p.y - hs}
+      width={hs * 2}
+      height={hs * 2}
+      transform={`rotate(45 ${p.x} ${p.y})`}
+      fill={SEL}
+      stroke="#fff"
+      strokeWidth={sw}
+      {...props}
+    />
+  );
   const dot = (p: Pt, props: Record<string, unknown>, key: string | number) => (
     <circle key={key} cx={p.x} cy={p.y} r={hs * 0.75} fill={SEL} fillOpacity={0.35} stroke={SEL} strokeWidth={sw * 0.7} {...props} />
   );
@@ -104,6 +118,10 @@ export function SelectionOverlay({
             )}
             {c.waypoints.map((p, i) =>
               square(p, { 'data-handle': 'waypoint', 'data-index': i, style: { cursor: 'move' } }, i),
+            )}
+            {/* The corridor's ends inside its rooms (index 0: from, 1: to). */}
+            {[pts[0], pts[pts.length - 1]].map((p, i) =>
+              diamond(p, { 'data-handle': 'end', 'data-index': i, style: { cursor: 'move' } }, `end${i}`),
             )}
           </>
         )}

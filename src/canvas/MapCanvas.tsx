@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  anchorAt,
   clamp,
   dist,
   labelPoint,
@@ -12,7 +13,7 @@ import {
   snapValue,
   STAMP_RADIUS,
 } from '../model/geometry';
-import type { Background, Corridor, Pt, RectRoom, Room, Scribble, Stamp, StrokePoint } from '../model/types';
+import type { Background, Corridor, Level, Pt, RectRoom, Room, Scribble, Stamp, StrokePoint } from '../model/types';
 import {
   addCorridor,
   addPolyRoom,
@@ -22,9 +23,12 @@ import {
   deleteSelection,
   duplicateSelection,
   nudgeSelection,
+  restackStamp,
+  setCorridorEnd,
 } from '../store/actions';
 import { displayArrow, firstNumber, LEVEL_DOWN, LEVEL_UP, levelLinkArrows } from '../model/links';
 import { noticeAnchor, roomNotices } from '../model/notices';
+import { placeContents, roomContents, type RoomContents } from '../model/objects';
 import { currentLevel, useStore, type SelKind, type Tool, type View } from '../store/store';
 import { SelectionOverlay } from './Handles';
 import { MapLayers } from './MapLayers';
@@ -32,10 +36,20 @@ import { scribblePath } from './strokes';
 
 type Session =
   | { type: 'pan'; cx: number; cy: number; view: View }
-  | { type: 'move'; kind: SelKind; id: string; start: Pt; orig: Room | Stamp | Scribble | Corridor; moved: boolean }
+  | {
+      type: 'move';
+      kind: SelKind;
+      id: string;
+      start: Pt;
+      orig: Room | Stamp | Scribble | Corridor;
+      /** A room's objects and ink, which move with it. */
+      contents?: RoomContents;
+      moved: boolean;
+    }
   | { type: 'resize'; id: string; dir: string; orig: RectRoom; moved: boolean }
   | { type: 'vertex'; id: string; index: number; moved: boolean }
   | { type: 'waypoint'; id: string; index: number; moved: boolean }
+  | { type: 'end'; id: string; end: 'from' | 'to'; moved: boolean }
   | { type: 'rotate'; id: string; moved: boolean }
   | { type: 'scale'; id: string; moved: boolean }
   | { type: 'rect'; start: Pt }
@@ -203,6 +217,13 @@ export function MapCanvas() {
         duplicateSelection();
         return;
       }
+      // Drawing order of objects: ⌘↑/⌘↓ one step, ⇧⌘↑/⇧⌘↓ to the front or back.
+      if (mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && st.selection?.kind === 'stamp') {
+        e.preventDefault();
+        const up = e.key === 'ArrowUp';
+        restackStamp(st.selection.id, e.shiftKey ? (up ? 'front' : 'back') : up ? 'forward' : 'backward');
+        return;
+      }
       if (mod || e.altKey) return;
 
       if (e.key === ' ') {
@@ -340,6 +361,10 @@ export function MapCanvas() {
                 d.corridors.find((x) => x.id === sel.id)?.waypoints.splice(index, 1);
               });
             } else session.current = { type: 'waypoint', id: sel.id, index, moved: false };
+          } else if (h === 'end') {
+            const end = index === 0 ? 'from' : 'to';
+            if (e.altKey || isDouble) setCorridorEnd(sel.id, end, null);
+            else session.current = { type: 'end', id: sel.id, end, moved: false };
           } else if (h === 'wmid') {
             st.changeLevel((d) => {
               d.corridors.find((x) => x.id === sel.id)?.waypoints.splice(index, 0, snapPt(p));
@@ -364,7 +389,8 @@ export function MapCanvas() {
           if (!orig) return;
           st.select({ kind, id: hitId });
           if (isDouble && kind === 'room') useStore.setState({ focusName: hitId });
-          session.current = { type: 'move', kind, id: hitId, start: p, orig, moved: false };
+          const contents = kind === 'room' ? roomContents(level, hitId) : undefined;
+          session.current = { type: 'move', kind, id: hitId, start: p, orig, contents, moved: false };
           return;
         }
         st.select(null);
@@ -453,12 +479,13 @@ export function MapCanvas() {
           dx = snapValue(anchor.x + dx) - anchor.x;
           dy = snapValue(anchor.y + dy) - anchor.y;
         }
-        const { kind, id, orig } = s;
+        const { kind, id, orig, contents } = s;
         st.changeLevel(
           (d) => {
             if (kind === 'room') {
               const i = d.rooms.findIndex((r) => r.id === id);
               if (i >= 0) d.rooms[i] = movedRoom(orig as Room, dx, dy);
+              if (contents) placeContents(d as Level, contents, dx, dy);
             } else if (kind === 'stamp') {
               const t = d.stamps.find((x) => x.id === id);
               const o = orig as Stamp;
@@ -512,6 +539,25 @@ export function MapCanvas() {
           (d) => {
             const c = d.corridors.find((x) => x.id === s.id);
             if (c && c.waypoints[s.index]) c.waypoints[s.index] = q;
+          },
+          { history: false },
+        );
+        return;
+      }
+
+      case 'end': {
+        // The end stays inside its room, half the corridor's width from the walls: dragged
+        // outside, it follows along the inside of the nearest wall.
+        const level = currentLevel(st);
+        const c = level.corridors.find((x) => x.id === s.id);
+        const room = c && level.rooms.find((r) => r.id === (s.end === 'from' ? c.from : c.to));
+        const anchor = room && anchorAt(room, snapPt(p), c.width / 2);
+        if (!anchor) return;
+        begin(s);
+        st.changeLevel(
+          (d) => {
+            const t = d.corridors.find((x) => x.id === s.id);
+            if (t) t[s.end === 'from' ? 'fromAnchor' : 'toAnchor'] = anchor;
           },
           { history: false },
         );

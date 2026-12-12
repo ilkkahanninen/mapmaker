@@ -4,6 +4,7 @@ import {
   newId,
   resizeEntries,
   type Adversary,
+  type Anchor,
   STAMP_KINDS,
   type Background,
   type Corridor,
@@ -31,6 +32,13 @@ interface DocV1 {
 
 const arr = <T>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : []);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const fraction = (v: unknown): number | null => (typeof v === 'number' && v >= 0 && v <= 1 ? v : null);
+const anchor = (v: unknown): Anchor | null => {
+  const a = v as Partial<Anchor> | null | undefined;
+  const u = fraction(a?.u);
+  const w = fraction(a?.v);
+  return u != null && w != null ? { u, v: w } : null;
+};
 
 function normalizeAdversary(raw: Partial<Adversary>): Adversary {
   return {
@@ -63,6 +71,8 @@ function normalizeCorridor(raw: Partial<Corridor>): Corridor {
     from,
     to,
     width: typeof raw.width === 'number' && raw.width > 0 ? raw.width : DEFAULT_SETTINGS.corridorWidth,
+    fromAnchor: anchor(raw.fromAnchor),
+    toAnchor: anchor(raw.toAnchor),
     waypoints: arr(raw.waypoints),
     label: str(raw.label),
     doors: [...new Set([from, to])].filter((id) => doors.includes(id)),

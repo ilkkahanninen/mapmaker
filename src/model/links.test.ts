@@ -23,9 +23,9 @@ function sample(): MapDoc {
   const l1 = doc.levels[0];
   l1.rooms = [room('a', 0, 0, 'The Pit'), room('b', 200, 0, 'Alcove'), room('c', 0, 200)];
   l1.corridors = [
-    { id: 'ab', from: 'a', to: 'b', width: 20, waypoints: [], label: 'Crawlway', doors: [], stairsTop: null, oneWayTo: null },
+    { id: 'ab', from: 'a', to: 'b', width: 20, fromAnchor: null, toAnchor: null, waypoints: [], label: 'Crawlway', doors: [], stairsTop: null, oneWayTo: null },
     // Leaves c going right before turning up to a.
-    { id: 'ca', from: 'c', to: 'a', width: 20, waypoints: [{ x: 120, y: 220 }, { x: 120, y: 20 }], label: '', doors: [], stairsTop: null, oneWayTo: null },
+    { id: 'ca', from: 'c', to: 'a', width: 20, fromAnchor: null, toAnchor: null, waypoints: [{ x: 120, y: 220 }, { x: 120, y: 20 }], label: '', doors: [], stairsTop: null, oneWayTo: null },
   ];
   const l2 = createLevel('The Undercroft');
   l2.rooms = [room('d', 0, 0, 'Cellar'), room('e', 200, 0)];
@@ -138,5 +138,20 @@ describe('corridor features in the key', () => {
   it('are empty for plain corridors and links to other levels', () => {
     const doc = sample();
     for (const l of roomLinks(doc, 'a')) expect(l.features).toEqual([]);
+  });
+});
+
+describe('corridor ends', () => {
+  it('give the arrow the direction the corridor really leaves in', () => {
+    const doc = createEmptyDoc();
+    const l = doc.levels[0];
+    const hall = { ...room('h', 0, 0, 'Hall'), w: 400 };
+    l.rooms = [hall, room('s', 360, 200, 'Side')];
+    const c = { id: 'hs', from: 'h', to: 's', width: 20, fromAnchor: null, toAnchor: null, waypoints: [], label: '', doors: [], stairsTop: null, oneWayTo: null };
+    l.corridors = [c];
+    expect(roomLinks(doc, 'h')[0].arrow).toBe('↘');
+    l.corridors = [{ ...c, fromAnchor: { u: 0.95, v: 0.5 } }];
+    expect(roomLinks(doc, 'h')[0].arrow).toBe('↓');
+    expect(roomLinks(doc, 's')[0].arrow).toBe('↑');
   });
 });

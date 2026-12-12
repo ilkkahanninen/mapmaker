@@ -1,5 +1,5 @@
 import { corridorDoors, corridorFeatures, corridorGeometry } from './corridor';
-import { direction8, labelPoint } from './geometry';
+import { corridorEnd, direction8 } from './geometry';
 import type { Corridor, Level, MapDoc, Pt, Room } from './types';
 
 export interface RoomInfo {
@@ -49,12 +49,12 @@ export function roomTitle(doc: MapDoc, room: Room): string {
   return room.name.trim() ? `${n}: ${room.name.trim()}` : `${n}`;
 }
 
-/** Centre of room A, the bend points, then centre of room B. */
+/** The corridor's end in room A (its centre unless moved), the bend points, then its end in room B. */
 export function corridorPoints(level: Level, c: Corridor): Pt[] | null {
   const a = level.rooms.find((r) => r.id === c.from);
   const b = level.rooms.find((r) => r.id === c.to);
   if (!a || !b) return null;
-  return [labelPoint(a), ...c.waypoints, labelPoint(b)];
+  return [corridorEnd(a, c.fromAnchor, c.width / 2), ...c.waypoints, corridorEnd(b, c.toAnchor, c.width / 2)];
 }
 
 export interface RoomLink {
@@ -88,28 +88,23 @@ export function roomLinks(doc: MapDoc, roomId: string): RoomLink[] {
   const index = roomIndex(doc);
   const self = index.get(roomId);
   if (!self) return [];
-  const origin = labelPoint(self.room);
   const links: RoomLink[] = [];
 
   for (const c of self.level.corridors) {
-    let otherId: string;
-    let toward: Pt | undefined;
-    if (c.from === roomId) {
-      otherId = c.to;
-      toward = c.waypoints[0];
-    } else if (c.to === roomId) {
-      otherId = c.from;
-      toward = c.waypoints[c.waypoints.length - 1];
-    } else continue;
+    if (c.from !== roomId && c.to !== roomId) continue;
+    const otherId = c.from === roomId ? c.to : c.from;
     const other = index.get(otherId);
-    if (!other || other.level !== self.level) continue;
+    const pts = corridorPoints(self.level, c);
+    if (!other || other.level !== self.level || !pts) continue;
+    // The direction the corridor leaves this room: from its end here to the next point along it.
+    const [start, next] = c.from === roomId ? [pts[0], pts[1]] : [pts[pts.length - 1], pts[pts.length - 2]];
     links.push({
       kind: 'corridor',
       id: c.id,
       room: other.room,
       level: other.level,
       number: other.number,
-      arrow: direction8(origin, toward ?? labelPoint(other.room)),
+      arrow: direction8(start, next),
       label: c.label,
       features: corridorFeatures(c, otherId, drawnDoors(self.level, c)),
     });

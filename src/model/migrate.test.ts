@@ -95,12 +95,14 @@ describe('normalizeDoc', () => {
           corridors: [
             { id: 'old', from: 'a', to: 'b', width: 20, waypoints: [], label: '' },
             { id: 'new', from: 'a', to: 'b', width: 20, waypoints: [], label: '', doors: ['b', 'zz', 'a', 'b'], stairsTop: 'zz', oneWayTo: 'a' },
+            { id: 'ends', from: 'a', to: 'b', width: 20, waypoints: [], label: '', fromAnchor: { u: 0.25, v: 1 }, toAnchor: { u: 2, v: 0.5 } },
           ],
         },
       ],
     });
-    const [old, saved] = doc.levels[0].corridors;
-    expect(old).toMatchObject({ doors: [], stairsTop: null, oneWayTo: null });
+    const [old, saved, ends] = doc.levels[0].corridors;
+    expect(old).toMatchObject({ doors: [], stairsTop: null, oneWayTo: null, fromAnchor: null, toAnchor: null });
+    expect(ends).toMatchObject({ fromAnchor: { u: 0.25, v: 1 }, toAnchor: null });
     expect(saved).toMatchObject({ doors: ['a', 'b'], stairsTop: null, oneWayTo: 'a' });
   });
 

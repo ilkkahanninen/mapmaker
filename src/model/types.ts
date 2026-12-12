@@ -35,12 +35,25 @@ export interface PolyRoom extends RoomBase {
 
 export type Room = RectRoom | PolyRoom;
 
+/**
+ * Where a corridor end sits inside its room, as fractions (0–1) of the room's bounding box,
+ * so the end keeps its relative place when the room is moved or resized.
+ */
+export interface Anchor {
+  u: number;
+  v: number;
+}
+
 export interface Corridor {
   id: string;
   from: string;
   to: string;
   width: number;
-  /** Bend points between the two room centres. */
+  /** Where the corridor starts in the `from` room; null for the room's centre. */
+  fromAnchor: Anchor | null;
+  /** Where the corridor ends in the `to` room; null for the room's centre. */
+  toAnchor: Anchor | null;
+  /** Bend points between the two ends. */
   waypoints: Pt[];
   label: string;
   /** Rooms (from and/or to) the corridor enters through a door, drawn where it meets the wall. */

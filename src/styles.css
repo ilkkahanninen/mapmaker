@@ -504,6 +504,16 @@ textarea {
   flex-wrap: wrap;
   gap: 6px;
 }
+.order-buttons {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.order-buttons button {
+  padding-left: 2px;
+  padding-right: 2px;
+  white-space: nowrap;
+}
 .section {
   border-top: 1px solid var(--ui-border);
   padding-top: 12px;

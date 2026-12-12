@@ -8,6 +8,8 @@ import {
   addLevel,
   addLevelLink,
   addRectRoom,
+  addScribble,
+  addStamp,
   convertToPolygon,
   deleteLevel,
   deleteSelection,
@@ -16,9 +18,11 @@ import {
   moveEventTable,
   moveLevel,
   moveRoomOrder,
+  nudgeSelection,
   removeAdversary,
   removeEventTable,
   removeLevelLink,
+  restackStamp,
   setCorridorDoor,
   setCorridorOneWay,
   setCorridorStairs,
@@ -375,5 +379,35 @@ describe('corridor width', () => {
     st().replaceDoc(structuredClone(st().doc), false);
     setCorridorWidth(last, 10);
     expect(st().doc.settings.corridorWidth).toBe(10);
+  });
+});
+
+describe('objects', () => {
+  it('nudging a room takes its objects and ink along, in one undo step', () => {
+    const room = addRectRoom(0, 0, 100, 100);
+    const inside = addStamp('pillar', { x: 50, y: 50 });
+    const outside = addStamp('pillar', { x: 300, y: 50 });
+    const scribble = addScribble([[10, 10, 0.5], [20, 20, 0.5]], 3, '#000');
+    st().select({ kind: 'room', id: room });
+    nudgeSelection(10, 0);
+    nudgeSelection(10, 0);
+    const pos = (id: string) => level().stamps.find((s) => s.id === id)!;
+    expect(pos(inside)).toMatchObject({ x: 70, y: 50 });
+    expect(pos(outside)).toMatchObject({ x: 300, y: 50 });
+    expect(level().scribbles.find((s) => s.id === scribble)!.points[0]).toEqual([30, 10, 0.5]);
+    st().undo();
+    expect(pos(inside)).toMatchObject({ x: 50, y: 50 });
+    expect(level().rooms[0]).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it('restacking changes the drawing order and can be undone', () => {
+    const a = addStamp('pillar', { x: 0, y: 0 });
+    const b = addStamp('statue', { x: 10, y: 0 });
+    const order = () => level().stamps.map((s) => s.id);
+    restackStamp(a, 'front');
+    expect(order()).toEqual([b, a]);
+    restackStamp(a, 'front'); // already on top: no extra undo step
+    st().undo();
+    expect(order()).toEqual([a, b]);
   });
 });

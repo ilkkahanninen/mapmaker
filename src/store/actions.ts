@@ -1,6 +1,7 @@
 import type { Draft } from 'immer';
 import { labelPoint, movedRoom } from '../model/geometry';
 import { roomIndex } from '../model/links';
+import { placeContents, restacked, roomContents, type RoomContents, type StackMove } from '../model/objects';
 import {
   createAdversary,
   createEventTable,
@@ -8,6 +9,7 @@ import {
   resizeEntries,
   newId,
   type Adversary,
+  type Anchor,
   type Background,
   type Corridor,
   type EventTable,
@@ -15,6 +17,7 @@ import {
   type MapDoc,
   type Pt,
   type Room,
+  type Stamp,
   type StampKind,
   type StrokePoint,
 } from '../model/types';
@@ -126,6 +129,8 @@ export function addCorridor(from: string, to: string): string | null {
     from,
     to,
     width: s.doc.settings.corridorWidth,
+    fromAnchor: null,
+    toAnchor: null,
     waypoints: [],
     label: '',
     doors: [],
@@ -149,6 +154,13 @@ function newestCorridorId(): string | undefined {
   const id = s.lastCorridorId;
   if (id && s.doc.levels.some((l) => l.corridors.some((c) => c.id === id))) return id;
   return currentLevel(s).corridors.at(-1)?.id;
+}
+
+/** Put one end of a corridor at a place in its room (an anchor), or back at the room's centre (null). */
+export function setCorridorEnd(id: string, end: 'from' | 'to', anchor: Anchor | null) {
+  editCorridor(id, (c) => {
+    c[end === 'from' ? 'fromAnchor' : 'toAnchor'] = anchor;
+  });
 }
 
 /**
@@ -219,10 +231,13 @@ export function addScribble(points: StrokePoint[], size: number, color: string):
   return id;
 }
 
-function translateDraft(l: Draft<Level>, sel: NonNullable<Selection>, dx: number, dy: number) {
+/** Move the selection by (dx, dy). A room takes `contents` (its objects and ink) along. */
+function translateDraft(l: Draft<Level>, sel: NonNullable<Selection>, dx: number, dy: number, contents?: RoomContents) {
   if (sel.kind === 'room') {
     const i = l.rooms.findIndex((r) => r.id === sel.id);
-    if (i >= 0) l.rooms[i] = movedRoom(l.rooms[i] as Room, dx, dy);
+    if (i < 0) return;
+    l.rooms[i] = movedRoom(l.rooms[i] as Room, dx, dy);
+    if (contents) placeContents(l as Level, contents, dx, dy);
   } else if (sel.kind === 'stamp') {
     const s = l.stamps.find((x) => x.id === sel.id);
     if (s) {
@@ -238,10 +253,19 @@ function translateDraft(l: Draft<Level>, sel: NonNullable<Selection>, dx: number
   }
 }
 
+/** Change an object's place in the drawing order on the current level. */
+export function restackStamp(id: string, move: StackMove) {
+  st().changeLevel((l) => {
+    const order = restacked(l.stamps as Stamp[], id, move);
+    if (order) l.stamps = order;
+  });
+}
+
 export function nudgeSelection(dx: number, dy: number) {
   const sel = st().selection;
   if (!sel) return;
-  st().changeLevel((l) => translateDraft(l, sel, dx, dy), { key: `nudge:${sel.id}` });
+  const contents = sel.kind === 'room' ? roomContents(currentLevel(st()), sel.id) : undefined;
+  st().changeLevel((l) => translateDraft(l, sel, dx, dy, contents), { key: `nudge:${sel.id}` });
 }
 
 export function duplicateSelection() {

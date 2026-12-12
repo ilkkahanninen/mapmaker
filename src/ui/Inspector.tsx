@@ -13,6 +13,7 @@ import {
   type Stamp,
   type StampKind,
 } from '../model/types';
+import { stackNeighbours } from '../model/objects';
 import { STAMPS } from '../stamps/library';
 import {
   addAdversary,
@@ -29,6 +30,7 @@ import {
   removeAdversary,
   removeEventTable,
   removeLevelLink,
+  restackStamp,
   setBackground,
   setCorridorDoor,
   setCorridorOneWay,
@@ -407,11 +409,15 @@ function CorridorPanel({ doc, corridor }: { doc: MapDoc; corridor: Corridor }) {
         />
       </label>
       <p className="muted small">
-        Drag the round handles to bend the corridor. Double-click or Alt-click a bend to remove it.
+        Drag the round handles to bend the corridor, and the diamonds to move where it starts in each room (it keeps
+        its place when the room is resized). Double-click or Alt-click a bend to remove it, or a diamond to centre it.
       </p>
       <CorridorFeatures doc={doc} corridor={corridor} />
       <div className="actions">
         {corridor.waypoints.length > 0 && <button onClick={() => edit((c) => (c.waypoints = []))}>Straighten</button>}
+        {(corridor.fromAnchor || corridor.toAnchor) && (
+          <button onClick={() => edit((c) => ((c.fromAnchor = null), (c.toAnchor = null)))}>Centre ends</button>
+        )}
         <button className="danger" onClick={deleteSelection}>
           Delete corridor
         </button>
@@ -477,6 +483,8 @@ function CorridorFeatures({ doc, corridor: c }: { doc: MapDoc; corridor: Corrido
 
 function StampPanel({ stamp }: { stamp: Stamp }) {
   const changeLevel = useStore((s) => s.changeLevel);
+  const stamps = useStore((s) => currentLevel(s).stamps);
+  const { below, above } = stackNeighbours(stamps, stamp.id);
   const edit = (fn: (s: Stamp) => void, key?: string) =>
     changeLevel(
       (l) => {
@@ -522,6 +530,32 @@ function StampPanel({ stamp }: { stamp: Stamp }) {
           onChange={(e) => edit((s) => (s.scale = Number(e.target.value)), `sscale:${stamp.id}`)}
         />
       </label>
+      <div className="field">
+        Order
+        <div className="order-buttons">
+          <button disabled={!below} title="Send to back (⇧⌘↓)" onClick={() => restackStamp(stamp.id, 'back')}>
+            To back
+          </button>
+          <button disabled={!below} title="Send backward (⌘↓)" onClick={() => restackStamp(stamp.id, 'backward')}>
+            Backward
+          </button>
+          <button disabled={!above} title="Bring forward (⌘↑)" onClick={() => restackStamp(stamp.id, 'forward')}>
+            Forward
+          </button>
+          <button disabled={!above} title="Bring to front (⇧⌘↑)" onClick={() => restackStamp(stamp.id, 'front')}>
+            To front
+          </button>
+        </div>
+        <span className="muted small">
+          {!below && !above
+            ? "Doesn't overlap other objects."
+            : !above
+              ? 'On top of the objects it overlaps.'
+              : !below
+                ? 'Under the objects it overlaps.'
+                : 'Between the objects it overlaps.'}
+        </span>
+      </div>
       <div className="actions">
         <button onClick={() => edit((s) => (s.rotation = s.rotation >= 90 ? s.rotation - 270 : s.rotation + 90))}>
           Rotate 90°
