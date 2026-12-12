@@ -1,10 +1,12 @@
-import type { Room } from './types';
+import { missingRefs } from './roomRefs';
+import type { MapDoc, Room } from './types';
 
 /** What a room is missing for a complete key entry. Shown as an editor notice, never printed. */
-export function roomNotices(room: Room): string[] {
+export function roomNotices(room: Room, doc?: MapDoc): string[] {
   const notices: string[] = [];
   if (!room.name.trim()) notices.push('Missing title');
   if (!room.description.trim()) notices.push('Missing description');
+  if (doc && missingRefs(room.description, doc)) notices.push('Mentions a deleted room');
   return notices;
 }
 

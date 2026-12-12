@@ -58,7 +58,7 @@ function LevelPages({ doc, level, index }: { doc: MapDoc; level: Level; index: n
                 <span className="key-num">{roomNumber(doc, room.id)}</span>
                 {room.name.trim() && <>: {room.name.trim()}</>}
               </h2>
-              {room.description.trim() && <Markdown source={room.description} />}
+              {room.description.trim() && <Markdown source={room.description} doc={doc} />}
               <LinkList doc={doc} room={room} hideEmpty />
               {room.adversaries.map((adv) => (
                 <AdversaryBlock key={adv.id} adversary={adv} />

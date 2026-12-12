@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BOLT_SVG, toggleBoltEdit } from '../model/bolt';
+import { mentionAt, refsFromDisplay, refsToDisplay, roomSuggestions } from '../model/roomRefs';
+import { caretCoords } from './caret';
 import { displayArrow, firstNumber, levelLabel, roomIndex, roomLinks, roomNumber, roomTitle } from '../model/links';
 import {
   EVENT_DICE,
@@ -50,6 +52,7 @@ function MarkdownField({
   placeholder,
   rows = 10,
   bolt = false,
+  mentionsFrom,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -57,9 +60,61 @@ function MarkdownField({
   rows?: number;
   /** Offer the lightning-bolt bullet (a room's first impression). */
   bolt?: boolean;
+  /** Allow mentions of other rooms (`[[12]]`) in this room's text. */
+  mentionsFrom?: string;
 }) {
   const [preview, setPreview] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const doc = useStore((s) => s.doc);
+  const mentions = mentionsFrom !== undefined;
+  // Mentions are stored by room id and shown by number.
+  const shown = mentions ? refsToDisplay(value, doc) : value;
+  const change = (text: string) => onChange(mentions ? refsFromDisplay(text, useStore.getState().doc) : text);
+
+  // An unfinished `[[` before the caret offers rooms to mention.
+  const [mention, setMention] = useState<{ start: number; query: string; at: { left: number; top: number } } | null>(null);
+  const [dismissed, setDismissed] = useState<number | null>(null);
+  const [active, setActive] = useState(0);
+  const open = mentions && mention && mention.start !== dismissed ? mention : null;
+  const suggestions = open ? roomSuggestions(doc, open.query, mentionsFrom) : [];
+  const track = (ta: HTMLTextAreaElement) => {
+    if (!mentions) return;
+    const m = ta.selectionStart === ta.selectionEnd ? mentionAt(ta.value, ta.selectionStart) : null;
+    if (m?.start === mention?.start && m?.query === mention?.query) return;
+    setActive(0);
+    if (!m) return setMention(null);
+    // The list opens under the line being typed, starting at the [[.
+    const c = caretCoords(ta, m.start);
+    setMention({ ...m, at: { left: Math.max(0, Math.min(c.left, ta.clientWidth - 200)), top: Math.min(c.top + c.height, ta.clientHeight) + 2 } });
+  };
+  const pick = (number: number) => {
+    const ta = ref.current;
+    if (!ta || !open) return;
+    const text = `[[${number}]]`;
+    ta.focus();
+    ta.setSelectionRange(open.start, ta.selectionStart);
+    if (!document.execCommand('insertText', false, text)) {
+      ta.setRangeText(text, open.start, ta.selectionEnd, 'end');
+      change(ta.value);
+    }
+    setMention(null);
+  };
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!open || !suggestions.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      setActive((a) => (a + step + suggestions.length) % suggestions.length);
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      pick(suggestions[Math.min(active, suggestions.length - 1)].number);
+    } else if (e.key === 'Escape') {
+      // Close the list, not the field.
+      e.preventDefault();
+      e.stopPropagation();
+      setDismissed(open.start);
+    }
+  };
 
   // Edit through the browser so the textarea's own undo covers it.
   const toggleBolt = () => {
@@ -98,9 +153,50 @@ function MarkdownField({
         )}
       </div>
       {preview ? (
-        <div className="md-preview">{value.trim() ? <Markdown source={value} /> : <p className="muted">Nothing yet.</p>}</div>
+        <div
+          className="md-preview"
+          onClick={(e) => {
+            const id = ((e.target as Element).closest('.room-ref[data-room]') as HTMLElement | null)?.dataset.room;
+            if (id) goToRoom(id);
+          }}
+        >
+          {value.trim() ? <Markdown source={value} doc={mentions ? doc : undefined} /> : <p className="muted">Nothing yet.</p>}
+        </div>
       ) : (
-        <textarea ref={ref} rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+        <div className="md-input">
+          <textarea
+            ref={ref}
+            rows={rows}
+            value={shown}
+            placeholder={placeholder}
+            aria-autocomplete={mentions ? 'list' : undefined}
+            aria-expanded={mentions ? suggestions.length > 0 : undefined}
+            onChange={(e) => {
+              change(e.target.value);
+              track(e.target);
+            }}
+            onSelect={(e) => track(e.currentTarget)}
+            onKeyDown={onKeyDown}
+            onBlur={() => setMention(null)}
+          />
+          {suggestions.length > 0 && (
+            <ul className="mention-list" role="listbox" aria-label="Rooms" style={{ left: open!.at.left, top: open!.at.top }}>
+              {suggestions.map((s, i) => (
+                <li
+                  key={s.id}
+                  role="option"
+                  aria-selected={i === active}
+                  className={i === active ? 'active' : undefined}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => pick(s.number)}
+                >
+                  {s.title}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );
@@ -392,6 +488,7 @@ function RoomPanel({ doc, room }: { doc: MapDoc; room: Room }) {
             Description
             <MarkdownField
               bolt
+              mentionsFrom={room.id}
               value={room.description}
               placeholder={'- ⚡ Cold air and the smell of salt\n- **Dark cave** (echo sounds)\n- A crawlway leads north'}
               onChange={(v) => updateRoom(room.id, { description: v }, `desc:${room.id}`)}

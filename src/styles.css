@@ -762,6 +762,45 @@ textarea {
   height: 14px;
   fill: currentColor;
 }
+.md-input {
+  position: relative;
+}
+.mention-list {
+  position: absolute;
+  z-index: 30;
+  min-width: 200px;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(30, 20, 10, 0.22);
+  max-height: 240px;
+  overflow-y: auto;
+}
+.mention-list li {
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mention-list li.active {
+  background: var(--accent-soft);
+}
+.md-preview .room-ref[data-room] {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.md-preview .room-ref.missing {
+  color: var(--danger);
+}
 .md-preview {
   border: 1px solid var(--ui-border);
   border-radius: 6px;

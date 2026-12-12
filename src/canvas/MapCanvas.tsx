@@ -795,7 +795,7 @@ export function MapCanvas() {
   const { numberSize, paperColor } = doc.settings;
 
   const notices = level.rooms.flatMap((r, i) => {
-    const list = roomNotices(r);
+    const list = roomNotices(r, doc);
     if (!list.length) return [];
     const number = first + i;
     return [{ room: r, number, list, at: noticeAnchor(labelPoint(r), number, numberSize) }];
