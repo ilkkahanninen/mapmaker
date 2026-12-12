@@ -747,6 +747,21 @@ textarea {
 .md-field .tabs .muted {
   margin-left: auto;
 }
+.md-field .tabs .bolt-button {
+  display: inline-grid;
+  place-items: center;
+  padding: 2px 6px;
+  color: var(--ui-text);
+}
+.md-field .tabs .bolt-button:hover {
+  border-color: var(--ui-border);
+  background: #fff;
+}
+.bolt-button .bolt-icon {
+  width: 9px;
+  height: 14px;
+  fill: currentColor;
+}
 .md-preview {
   border: 1px solid var(--ui-border);
   border-radius: 6px;
@@ -767,6 +782,19 @@ textarea {
 .md ul,
 .md ol {
   padding-left: 1.2em;
+}
+/* A ⚡ list item: the bolt takes the place of the bullet. */
+.md li.bolt {
+  position: relative;
+  list-style: none;
+}
+.md li.bolt > .bolt-icon {
+  position: absolute;
+  left: -1.05em;
+  top: 0.22em;
+  width: 0.62em;
+  height: 0.95em;
+  fill: currentColor;
 }
 
 .links {

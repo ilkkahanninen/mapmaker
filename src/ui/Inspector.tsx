@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BOLT_SVG, toggleBoltEdit } from '../model/bolt';
 import { displayArrow, firstNumber, levelLabel, roomIndex, roomLinks, roomNumber, roomTitle } from '../model/links';
 import {
   EVENT_DICE,
@@ -48,13 +49,33 @@ function MarkdownField({
   onChange,
   placeholder,
   rows = 10,
+  bolt = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   rows?: number;
+  /** Offer the lightning-bolt bullet (a room's first impression). */
+  bolt?: boolean;
 }) {
   const [preview, setPreview] = useState(false);
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  // Edit through the browser so the textarea's own undo covers it.
+  const toggleBolt = () => {
+    const ta = ref.current;
+    if (!ta) return;
+    const e = toggleBoltEdit(ta.value, ta.selectionStart);
+    ta.focus();
+    ta.setSelectionRange(e.from, e.to);
+    const done = e.insert ? document.execCommand('insertText', false, e.insert) : document.execCommand('delete');
+    if (!done) {
+      ta.setRangeText(e.insert, e.from, e.to, 'end');
+      onChange(ta.value);
+    }
+    ta.setSelectionRange(e.caret, e.caret);
+  };
+
   return (
     <div className="md-field">
       <div className="tabs">
@@ -65,11 +86,21 @@ function MarkdownField({
           Preview
         </button>
         <span className="muted small">Markdown</span>
+        {bolt && !preview && (
+          <button
+            className="bolt-button"
+            title="Lightning bullet"
+            aria-label="Lightning bullet"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={toggleBolt}
+            dangerouslySetInnerHTML={{ __html: BOLT_SVG }}
+          />
+        )}
       </div>
       {preview ? (
         <div className="md-preview">{value.trim() ? <Markdown source={value} /> : <p className="muted">Nothing yet.</p>}</div>
       ) : (
-        <textarea rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+        <textarea ref={ref} rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
       )}
     </div>
   );
@@ -360,8 +391,9 @@ function RoomPanel({ doc, room }: { doc: MapDoc; room: Room }) {
           <div className="field">
             Description
             <MarkdownField
+              bolt
               value={room.description}
-              placeholder={'- **Dark cave** (echo sounds)\n- A crawlway leads north'}
+              placeholder={'- ⚡ Cold air and the smell of salt\n- **Dark cave** (echo sounds)\n- A crawlway leads north'}
               onChange={(v) => updateRoom(room.id, { description: v }, `desc:${room.id}`)}
             />
           </div>

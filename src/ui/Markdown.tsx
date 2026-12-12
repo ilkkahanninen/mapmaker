@@ -1,12 +1,13 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { useMemo } from 'react';
+import { boltBullets } from '../model/bolt';
 
 marked.use({ gfm: true, breaks: true });
 
 export function renderMarkdown(md: string, inline = false): string {
   const html = inline ? marked.parseInline(md, { async: false }) : marked.parse(md, { async: false });
-  return DOMPurify.sanitize(html);
+  return DOMPurify.sanitize(inline ? html : boltBullets(html));
 }
 
 /** Sanitized markdown. `inline` renders without paragraphs, e.g. for table cells. */
