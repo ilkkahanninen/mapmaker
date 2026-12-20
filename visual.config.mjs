@@ -1,0 +1,184 @@
+// The visual tests: every screen of the editor, opened in headless Chrome at each width and measured
+// by the design system's audit. Screenshots, findings.txt and index.html go to build/visual.
+//
+//   npm run test:visual               every screen
+//   npm run test:visual -- room       the screens whose name holds "room"
+//
+// The app is the build made with --mode visual: every load starts from the map in
+// src/visual/fixture.ts, and nothing is saved, so no screen depends on the screens before it.
+// A screen that isn't enforced yet is only reported. See the design system's
+// integrations/README.md, step 3.
+
+/** The store, reachable in the visual build only. */
+const store = (js) => `window.mapmaker.getState()${js}`;
+const READY = 'window.mapmaker?.getState().ready';
+
+/** Selects something on the map, as a click on it would. */
+const select = (kind, id) => async (page) => {
+  await page.eval(store(`.select({ kind: ${JSON.stringify(kind)}, id: ${JSON.stringify(id)} })`));
+};
+
+/** A point of the map, in the window: where (x, y) of the drawing is on screen now. */
+const onMap = (page, x, y) =>
+  page.eval(`(() => {
+    const { view } = ${store('')};
+    const r = document.querySelector('.map-canvas').getBoundingClientRect();
+    return { x: r.left + view.x + ${x} * view.zoom, y: r.top + view.y + ${y} * view.zoom };
+  })()`);
+
+/** Clicks the first element that matches the selector and holds the text. */
+async function clickText(page, selector, text) {
+  const found = await page.eval(`(() => {
+    const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.trim().includes(${JSON.stringify(text)}));
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  if (!found) throw new Error(`No ${selector} holds "${text}"`);
+  await page.clickAt(found);
+}
+
+const tab = (text) => (page) => clickText(page, '[role=tab]', text);
+const steps = (...all) => async (page) => {
+  for (const step of all) await step(page);
+};
+
+const EMPTY_MAP = {
+  version: 2,
+  title: 'Untitled Map',
+  levels: [{ id: 'empty', name: '', intro: '', rooms: [], corridors: [], scribbles: [], stamps: [], background: null, eventTables: [] }],
+  levelLinks: [],
+  settings: { startNumber: 1, paperColor: '#f1ead9', inkColor: '#27357e', pageSize: 'A4', corridorWidth: 28, numberSize: 18 },
+};
+
+const MOST = [820, 1300, 1700];
+const ONE = [1300];
+
+export default {
+  start: { files: 'build/visual-app' },
+  out: 'build/visual',
+  // A tablet's width as a touch screen, a laptop's and a wide desktop's. No phone layout (owner, 2026-12-20).
+  widths: MOST,
+  touchUpTo: 820,
+  height: 900,
+  timezone: 'Europe/Helsinki',
+  allow: [
+    {
+      selector: '.map-canvas',
+      reason: "the map is the user's drawing: its colours are the map's paper and ink settings, and its type is the print's",
+    },
+    { selector: '.print-root', reason: 'the printed pages keep their own type and colours (owner, 2026-12-20)' },
+    // Until the last region moves: the regions not moved yet, and the old stylesheet that styles them.
+    { selector: '.old-ui', reason: 'a region not moved to the design system yet' },
+    { check: 'tokens', message: 'old-ui-', reason: 'the old stylesheet, which styles only the regions not moved yet' },
+  ],
+
+  screens: [
+    // The Level panel, shown when nothing is selected.
+    { name: 'level', path: '/', ready: READY, widths: MOST },
+    { name: 'level-rooms', path: '/', ready: READY, widths: ONE, setup: tab('Rooms') },
+    { name: 'level-events', path: '/', ready: READY, widths: ONE, setup: tab('Events') },
+    { name: 'level-background', path: '/', ready: READY, widths: ONE, setup: tab('Background') },
+    { name: 'level-map', path: '/', ready: READY, widths: ONE, setup: tab('Map') },
+    { name: 'level-2', path: '/', ready: READY, widths: ONE, setup: (page) => clickText(page, '.level-tabs button', 'The Undercroft') },
+
+    // The Room panel, on a room with adversaries, a full description and links.
+    { name: 'room', path: '/', ready: READY, widths: MOST, setup: select('room', 'r5') },
+    { name: 'room-preview', path: '/', ready: READY, widths: ONE, setup: steps(select('room', 'r5'), (page) => clickText(page, 'button', 'Preview')) },
+    {
+      name: 'room-mention',
+      path: '/',
+      ready: READY,
+      widths: ONE,
+      setup: steps(select('room', 'r5'), async (page) => {
+        await page.click('.inspector textarea');
+        await page.eval("(() => { const t = document.querySelector('.inspector textarea'); t.setSelectionRange(t.value.length, t.value.length); })()");
+        await page.press('Enter');
+        await page.type('- Stairs down to [[s');
+      }),
+    },
+    { name: 'room-adversaries', path: '/', ready: READY, widths: ONE, setup: steps(select('room', 'r5'), tab('Adversaries')) },
+    { name: 'room-links', path: '/', ready: READY, widths: ONE, setup: steps(select('room', 'r10'), tab('Links')) },
+
+    // The other panels.
+    { name: 'corridor', path: '/', ready: READY, widths: ONE, setup: select('corridor', 'c4') },
+    { name: 'object', path: '/', ready: READY, widths: ONE, setup: select('stamp', 't9') },
+    { name: 'scribble', path: '/', ready: READY, widths: ONE, setup: select('scribble', 's1') },
+
+    // The tools with options of their own.
+    { name: 'tool-pen', path: '/', ready: READY, widths: ONE, setup: (page) => page.press('d') },
+    { name: 'tool-corridor', path: '/', ready: READY, widths: ONE, setup: (page) => page.press('c') },
+    { name: 'tool-objects', path: '/', ready: READY, widths: [820, 1300], setup: (page) => page.press('s') },
+    {
+      name: 'tool-background-empty',
+      path: '/',
+      ready: READY,
+      widths: ONE,
+      setup: steps((page) => clickText(page, '.level-tabs button', 'The Sunken Vault'), (page) => page.press('b')),
+    },
+
+    // Menus, the design system's since the first slice.
+    { name: 'menu-file', path: '/', ready: READY, widths: ONE, full: false, enforced: true, setup: (page) => page.click('[aria-controls=file-menu]') },
+    { name: 'menu-edit', path: '/', ready: READY, widths: ONE, full: false, enforced: true, setup: (page) => page.click('[aria-controls=edit-menu]') },
+    {
+      name: 'context-room',
+      path: '/',
+      ready: READY,
+      widths: [820, 1300],
+      full: false,
+      enforced: true,
+      setup: async (page) => page.contextAt(await onMap(page, 395, 440)),
+    },
+    { name: 'context-map', path: '/', ready: READY, widths: ONE, full: false, enforced: true, setup: async (page) => page.contextAt(await onMap(page, 1450, 900)) },
+
+    // The tip over a room's notice mark: room 11 has no name and no description.
+    {
+      name: 'notice',
+      path: '/',
+      ready: READY,
+      widths: ONE,
+      full: false,
+      setup: async (page) => {
+        // The map is fitted to the window after the app starts: find the mark once it has stopped moving.
+        await page.settle();
+        await page.hoverAt(await page.point('.room-notice'));
+        await page.wait("document.querySelector('.notice-tip')");
+      },
+    },
+
+    // New map asks first.
+    {
+      name: 'new-map',
+      path: '/',
+      ready: READY,
+      widths: ONE,
+      full: false,
+      enforced: true,
+      setup: async (page) => {
+        await page.click('[aria-controls=file-menu]');
+        await clickText(page, '#file-menu [role=menuitem]', 'New map');
+        await page.wait("document.querySelector('dialog:modal')");
+      },
+    },
+
+    // The printed pages, laid out as printed but in one long page. The print view is drawn when the
+    // browser is about to print. It keeps its own type and colours (owner, 2026-12-20).
+    {
+      name: 'print',
+      path: '/',
+      ready: READY,
+      widths: [794],
+      media: 'print',
+      touch: false,
+      enforced: true,
+      setup: async (page) => {
+        await page.eval("window.dispatchEvent(new Event('beforeprint'))");
+        await page.wait("document.querySelector('.print-root .print-level')");
+      },
+    },
+
+    // A new, empty map.
+    { name: 'empty', path: '/', ready: READY, widths: [820, 1300], setup: (page) => page.eval(store(`.replaceDoc(${JSON.stringify(EMPTY_MAP)}, false)`)) },
+  ],
+};

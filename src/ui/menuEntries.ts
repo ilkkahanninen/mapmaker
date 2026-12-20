@@ -22,8 +22,8 @@ import { uploadBackground } from './uploadBackground';
 
 export interface MenuItem {
   label: string;
-  shortcut?: string;
-  danger?: boolean;
+  /** The keys that run the same command, in the design system's notation, such as "Mod+D". */
+  keys?: string;
   disabled?: boolean;
   run: () => void;
 }
@@ -49,7 +49,6 @@ function deleteLevelItem(levelId: string): MenuItem[] {
   return [
     {
       label: 'Delete level',
-      danger: true,
       run: () => {
         const rooms = level.rooms.length;
         const what = rooms ? ` and its ${rooms} room${rooms === 1 ? '' : 's'}` : '';
@@ -64,8 +63,8 @@ function itemEntries(kind: SelKind, id: string): MenuEntry[] {
   const s = useStore.getState();
   const level = currentLevel(s);
   const select = () => s.select({ kind, id });
-  const duplicate: MenuItem = { label: 'Duplicate', shortcut: '⌘D', run: () => (select(), duplicateSelection()) };
-  const remove = (label: string): MenuItem => ({ label, shortcut: '⌫', danger: true, run: () => (select(), deleteSelection()) });
+  const duplicate: MenuItem = { label: 'Duplicate', keys: 'Mod+D', run: () => (select(), duplicateSelection()) };
+  const remove = (label: string): MenuItem => ({ label, keys: 'Backspace', run: () => (select(), deleteSelection()) });
   switch (kind) {
     case 'room': {
       const r = level.rooms.find((x) => x.id === id);
@@ -92,10 +91,10 @@ function itemEntries(kind: SelKind, id: string): MenuEntry[] {
       if (!t) return [];
       const { below, above } = stackNeighbours(level.stamps, id);
       return [
-        { label: 'Bring to front', shortcut: '⇧⌘↑', disabled: !above, run: () => restackStamp(id, 'front') },
-        { label: 'Bring forward', shortcut: '⌘↑', disabled: !above, run: () => restackStamp(id, 'forward') },
-        { label: 'Send backward', shortcut: '⌘↓', disabled: !below, run: () => restackStamp(id, 'backward') },
-        { label: 'Send to back', shortcut: '⇧⌘↓', disabled: !below, run: () => restackStamp(id, 'back') },
+        { label: 'Bring to front', keys: 'Mod+Shift+ArrowUp', disabled: !above, run: () => restackStamp(id, 'front') },
+        { label: 'Bring forward', keys: 'Mod+ArrowUp', disabled: !above, run: () => restackStamp(id, 'forward') },
+        { label: 'Send backward', keys: 'Mod+ArrowDown', disabled: !below, run: () => restackStamp(id, 'backward') },
+        { label: 'Send to back', keys: 'Mod+Shift+ArrowDown', disabled: !below, run: () => restackStamp(id, 'back') },
         SEP,
         duplicate,
         SEP,
@@ -155,7 +154,7 @@ export function menuEntries(target: MenuTarget): MenuEntry[] {
       };
       return tidy([
         { label: bg ? 'Replace background image…' : 'Upload background image…', run: upload },
-        ...(bg ? [{ label: 'Remove background image', danger: true, run: () => setBackground(null) }] : []),
+        ...(bg ? [{ label: 'Remove background image', run: () => setBackground(null) }] : []),
         SEP,
         ...deleteLevelItem(level.id),
       ]);
@@ -165,7 +164,7 @@ export function menuEntries(target: MenuTarget): MenuEntry[] {
         ? [
             { label: 'Duplicate', run: () => duplicateAdversary(target.roomId, target.id) },
             SEP,
-            { label: 'Delete adversary', danger: true, run: () => removeAdversary(target.roomId, target.id) },
+            { label: 'Delete adversary', run: () => removeAdversary(target.roomId, target.id) },
           ]
         : [];
     case 'level':
@@ -178,8 +177,8 @@ export function menuEntries(target: MenuTarget): MenuEntry[] {
       ];
     case 'edit':
       return [
-        { label: 'Undo', shortcut: '⌘Z', disabled: !s.past.length, run: s.undo },
-        { label: 'Redo', shortcut: '⇧⌘Z', disabled: !s.future.length, run: s.redo },
+        { label: 'Undo', keys: 'Mod+Z', disabled: !s.past.length, run: s.undo },
+        { label: 'Redo', keys: 'Mod+Shift+Z', disabled: !s.future.length, run: s.redo },
       ];
   }
 }

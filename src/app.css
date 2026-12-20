@@ -1,0 +1,3 @@
+/* Mapmaker's own stylesheet: it places the design system's components and lays out the editor,
+   with --ds-* tokens only. A component that can't do what the editor needs is fixed in the design
+   system, never here. src/styles.test.ts checks this file. */

@@ -1,3 +1,8 @@
+/* The old stylesheet, on its way out. It styles only the regions that have not moved to the design
+   system yet: each sits in an element with class="old-ui" and data-ds-off, which keeps the system's
+   rules out of it. A region that moves leaves it. The file goes when the last region has moved.
+   It is loaded as a file of its own (see main.tsx), so the audit can tell its rules from the system's. */
+
 :root {
   --ui-bg: #efe9de;
   --ui-panel: #faf7f1;
@@ -11,14 +16,6 @@
   --canvas-dot: rgba(70, 55, 40, 0.18);
   --heading: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --display: 'Fraunces Variable', Georgia, serif;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  font-size: 13px;
-  color: var(--ui-text);
-  background: var(--ui-bg);
-}
-
-* {
-  box-sizing: border-box;
 }
 
 html,
@@ -26,6 +23,33 @@ body,
 #root {
   height: 100%;
   margin: 0;
+}
+
+/* The print view only exists while printing. */
+@media screen {
+  .print-root {
+    display: none;
+  }
+}
+
+@scope (.old-ui) {
+/* The fence is an element of its own around each region, which lays out nothing: a plain selector
+   inside @scope matches only what is inside its root. */
+:scope {
+  display: contents;
+  /* What the old regions had from the page, which now has the design system's type. */
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 13px;
+  line-height: normal;
+  overflow-wrap: normal;
+  font-kerning: auto;
+  font-variant-ligatures: normal;
+  color: var(--ui-text);
+  background: var(--ui-bg);
+}
+
+* {
+  box-sizing: border-box;
 }
 
 button,
@@ -183,7 +207,7 @@ textarea {
   padding: 4px 9px;
 }
 .menubar-button:hover:not(:disabled),
-.menubar-button.open {
+.menubar-button[aria-expanded='true'] {
   border-color: transparent;
   background: var(--accent-soft);
 }
@@ -300,54 +324,6 @@ textarea {
   -webkit-touch-callout: none;
 }
 
-/* ---------- Context menu (right-click / long tap) ---------- */
-
-.context-menu {
-  position: fixed;
-  z-index: 50;
-  min-width: 190px;
-  padding: 4px;
-  display: flex;
-  flex-direction: column;
-  background: var(--ui-panel);
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(30, 20, 10, 0.22);
-  outline: none;
-}
-.context-menu button {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 24px;
-  width: 100%;
-  padding: 5px 10px;
-  border: none;
-  border-radius: 5px;
-  background: none;
-  text-align: left;
-  white-space: nowrap;
-}
-.context-menu button:hover:not(:disabled),
-.context-menu button:focus-visible {
-  background: var(--accent-soft);
-  outline: none;
-}
-.context-menu button:disabled {
-  color: var(--ui-muted);
-  opacity: 0.6;
-  cursor: default;
-}
-.context-menu kbd {
-  font-family: inherit;
-  font-size: 12px;
-  color: var(--ui-muted);
-}
-.context-menu .menu-sep {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--ui-border);
-}
 .level-tabs .level-tab {
   -webkit-touch-callout: none;
 }
@@ -931,9 +907,4 @@ textarea {
   color: var(--ui-text);
 }
 
-/* The print view only exists while printing. */
-@media screen {
-  .print-root {
-    display: none;
-  }
 }

@@ -1,4 +1,57 @@
 @media print {
+  /* What the print shared with the editor's old stylesheet, which now keeps its rules inside the
+     regions not moved to the design system yet. They come first, so the rules below still win. */
+  .print-root * {
+    box-sizing: border-box;
+  }
+  .print-root .md {
+    line-height: 1.45;
+  }
+  .print-root .md > :first-child {
+    margin-top: 0;
+  }
+  .print-root .md > :last-child {
+    margin-bottom: 0;
+  }
+  .print-root .md ul,
+  .print-root .md ol {
+    padding-left: 1.2em;
+  }
+  /* A ⚡ list item: the bolt takes the place of the bullet. */
+  .print-root .md li.bolt {
+    position: relative;
+    list-style: none;
+  }
+  .print-root .md li.bolt > .bolt-icon {
+    position: absolute;
+    left: -1.05em;
+    top: 0.22em;
+    width: 0.62em;
+    height: 0.95em;
+    fill: currentColor;
+  }
+  .print-root .links {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .print-root .links .arrow {
+    display: inline-block;
+    width: 1.2em;
+    color: #82776b;
+  }
+  .print-root .links .via {
+    color: #82776b;
+    font-style: italic;
+  }
+  .print-root .links li.level .arrow {
+    letter-spacing: -0.35em;
+    color: #27357e;
+  }
+
   :root,
   body,
   #root {
@@ -13,6 +66,12 @@
     color: #1d1a17;
     font-family: Georgia, 'Times New Roman', serif;
     font-size: 10pt;
+    /* The design system's page sets these on the body, and the print, which keeps its own look,
+       would inherit them: data-ds-off keeps the system's rules out, not what the page passes down. */
+    line-height: normal;
+    font-kerning: auto;
+    font-variant-ligatures: normal;
+    overflow-wrap: normal;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }

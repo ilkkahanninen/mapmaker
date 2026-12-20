@@ -1,34 +1,9 @@
 import { useStore } from '../store/store';
-import { closeContextMenu, openContextMenu } from './ContextMenu';
 
-type MenuKind = 'file' | 'edit';
-
-/** A top bar dropdown: click to open or close; while one is open, hovering another switches to it. */
-function MenuBarButton({ kind, label }: { kind: MenuKind; label: string }) {
-  const openKind = useStore((s) => {
-    const k = s.contextMenu?.target.kind;
-    return k === 'file' || k === 'edit' ? k : null;
-  });
-  const open = openKind === kind;
-  const show = (el: HTMLElement) => {
-    const r = el.getBoundingClientRect();
-    openContextMenu(r.left, r.bottom + 4, { kind });
-  };
+/** A button that opens one of the menus drawn by Menus. */
+function MenuBarButton({ menu, label }: { menu: string; label: string }) {
   return (
-    <button
-      className={`menubar-button${open ? ' open' : ''}`}
-      data-menu-owner={kind}
-      aria-haspopup="menu"
-      aria-expanded={open}
-      onClick={(e) => (open ? closeContextMenu() : show(e.currentTarget))}
-      onPointerEnter={(e) => openKind && !open && show(e.currentTarget)}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          show(e.currentTarget);
-        }
-      }}
-    >
+    <button className="menubar-button" type="button" aria-haspopup="menu" aria-controls={menu} aria-expanded="false" popoverTarget={menu}>
       {label}
     </button>
   );
@@ -66,8 +41,8 @@ export function TopBar({ onPrint }: { onPrint: () => void }) {
         }
       />
       <nav className="menubar" aria-label="Menus">
-        <MenuBarButton kind="file" label="File" />
-        <MenuBarButton kind="edit" label="Edit" />
+        <MenuBarButton menu="file-menu" label="File" />
+        <MenuBarButton menu="edit-menu" label="Edit" />
       </nav>
       <div className="group">
         <button onClick={() => zoomBy(0.8)} title="Zoom out (−)">

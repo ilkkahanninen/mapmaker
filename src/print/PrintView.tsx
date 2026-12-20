@@ -75,7 +75,7 @@ function LevelPages({ doc, level, index }: { doc: MapDoc; level: Level; index: n
 export function PrintView({ doc }: { doc: MapDoc }) {
   const page = PAGE[doc.settings.pageSize];
   return (
-    <div className="print-root">
+    <div className="print-root" data-ds-off>
       <style>{`@page { size: ${page.size}; margin: ${MARGIN_MM}mm; }`}</style>
       {doc.levels.map((level, i) => (
         <LevelPages key={level.id} doc={doc} level={level} index={i} />

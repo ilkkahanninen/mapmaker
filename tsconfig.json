@@ -12,7 +12,10 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "types": ["vite/client"]
+    "types": ["vite/client", "node"],
+    // The design system's scripts carry their types in JSDoc.
+    "allowJs": true,
+    "paths": { "@ds/*": ["./designsystem/*"] }
   },
   "include": ["src", "vite.config.ts"]
 }

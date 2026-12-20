@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { MapCanvas } from './canvas/MapCanvas';
 import { PrintView } from './print/PrintView';
 import { useStore } from './store/store';
-import { ContextMenu } from './ui/ContextMenu';
+import { Menus } from './ui/Menus';
 import { Inspector } from './ui/Inspector';
 import { LevelTabs } from './ui/LevelTabs';
 import { ToolOptions, Toolbar } from './ui/Toolbar';
@@ -37,6 +37,8 @@ export function App() {
 
   return (
     <>
+      {/* Not moved to the design system yet: the old stylesheet styles it, and the system stays out. */}
+      <div className="old-ui" data-ds-off>
       <div className="app">
         <TopBar onPrint={print} />
         <div className="main">
@@ -49,7 +51,8 @@ export function App() {
           <Inspector />
         </div>
       </div>
-      <ContextMenu />
+      </div>
+      <Menus />
       {printing && <PrintView doc={doc} />}
     </>
   );

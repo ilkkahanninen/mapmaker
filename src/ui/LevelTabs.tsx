@@ -2,7 +2,7 @@ import { firstNumber, levelLabel } from '../model/links';
 import { addLevel } from '../store/actions';
 import { useRef } from 'react';
 import { currentLevel, useStore } from '../store/store';
-import { LONG_TAP_MS, openContextMenu } from './ContextMenu';
+import { LONG_TAP_MS, openContextMenu } from './Menus';
 
 /** Sheet-style tabs under the map for switching levels (PageUp / PageDown also work). */
 export function LevelTabs() {

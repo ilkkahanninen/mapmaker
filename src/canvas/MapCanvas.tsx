@@ -31,7 +31,7 @@ import {
   transferAdversary,
 } from '../store/actions';
 import { adversaryInitial, roomMarkers } from '../model/markers';
-import { LONG_TAP_MS, openContextMenu } from '../ui/ContextMenu';
+import { LONG_TAP_MS, closeContextMenu, openContextMenu } from '../ui/Menus';
 import { displayArrow, firstNumber, LEVEL_DOWN, LEVEL_UP, levelLinkArrows } from '../model/links';
 import { noticeAnchor, roomNotices } from '../model/notices';
 import { placeContents, roomContents, type RoomContents } from '../model/objects';
@@ -173,6 +173,8 @@ export function MapCanvas() {
     const svg = svgRef.current!;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      // The map moves as a page scrolls, and a context menu closes then.
+      closeContextMenu();
       const st = useStore.getState();
       const r = svg.getBoundingClientRect();
       const sx = e.clientX - r.left;
@@ -207,21 +209,23 @@ export function MapCanvas() {
   // Keyboard shortcuts.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // The design system's keys have run this key's command already (Undo and Redo are the Edit
+      // menu's), or it belongs to an open menu or dialog.
+      if (e.defaultPrevented || document.querySelector('dialog:modal')) return;
       const el = e.target as HTMLElement;
+      if (el.closest?.('[role="menu"]')) return;
       const typing = !!el.closest?.('input, textarea, select, [contenteditable="true"]');
       const mod = e.metaKey || e.ctrlKey;
       const st = useStore.getState();
       const key = e.key.toLowerCase();
 
-      // Undo and redo work everywhere except in text fields, which have their own undo
-      // (a focused checkbox, slider or menu in a panel doesn't block them).
+      // Ctrl+Y redoes too, everywhere but in text fields, which have their own undo.
       const textField =
         el.matches?.('textarea, [contenteditable="true"]') ||
         (el instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(el.type));
-      if (mod && (key === 'z' || key === 'y') && !textField) {
+      if (mod && key === 'y' && !textField) {
         e.preventDefault();
-        if (key === 'y' || e.shiftKey) st.redo();
-        else st.undo();
+        st.redo();
         return;
       }
       if (typing) {
@@ -242,6 +246,8 @@ export function MapCanvas() {
       }
       if (mod || e.altKey) return;
 
+      // Space presses a focused control. Elsewhere, held, it pans the map.
+      if (e.key === ' ' && el.closest?.('button, a[href], summary, [tabindex]')) return;
       if (e.key === ' ') {
         e.preventDefault();
         spaceRef.current = true;

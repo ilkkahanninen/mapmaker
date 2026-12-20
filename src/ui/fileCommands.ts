@@ -1,11 +1,18 @@
+import { confirmDialog } from '@ds/components/dialog.js';
 import { createEmptyDoc } from '../model/types';
 import { exportJson, importJson, pickFile } from '../store/persistence';
 import { useStore } from '../store/store';
 
 const st = useStore.getState;
 
-export function newMap() {
-  if (!confirm('Start a new map? The current map can be brought back with Undo.')) return;
+export async function newMap() {
+  const ok = await confirmDialog({
+    title: 'Start a new map?',
+    body: `${st().doc.title || 'This map'} is replaced by an empty map. Undo brings it back until the page is reloaded.`,
+    confirm: 'Start new map',
+    cancel: 'Keep this map',
+  });
+  if (!ok) return;
   st().replaceDoc(createEmptyDoc(), true);
   st().requestFit();
 }
