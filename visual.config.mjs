@@ -40,7 +40,7 @@ async function clickText(page, selector, text) {
 }
 
 /** An inspector tab, a level's tab and a tool of the rail, by their words. */
-const tab = (text) => (page) => clickText(page, '.inspector [role=tab]', text);
+const tab = (text) => (page) => clickText(page, '#inspector [role=tab]', text);
 const level = (text) => (page) => clickText(page, '[aria-label=Levels] [role=tab]', text);
 const tool = (word) => (page) => clickText(page, '[aria-label=Tools] button', word);
 const steps = (...all) => async (page) => {
@@ -79,7 +79,7 @@ export default {
       check: 'grid',
       selector: '#map-pane, #inspector',
       message: 'not on whole pixels',
-      reason: "below 840 px the inspector goes under the map, and the old inspector's text, on fractions of a pixel, sets the height of both: until the inspector moves",
+      reason: "the old number badge, still in the inspector's header, is 36.39 px high: the header, what is under it and, below 840 px where the inspector goes under the map, the map's pane are off whole pixels until the badges move (slice 4)",
     },
   ],
 
@@ -91,6 +91,20 @@ export default {
     { name: 'level-events', path: '/', ready: READY, widths: ONE, setup: tab('Events') },
     { name: 'level-background', path: '/', ready: READY, widths: ONE, setup: tab('Background') },
     { name: 'level-map', path: '/', ready: READY, widths: ONE, setup: tab('Map') },
+    // A number size out of range: it stays in the box, with its error, when the user leaves it.
+    {
+      name: 'level-map-error',
+      path: '/',
+      ready: READY,
+      widths: ONE,
+      setup: steps(tab('Map'), async (page) => {
+        await page.click('#number-size');
+        await page.eval("document.getElementById('number-size').select()");
+        await page.type('90');
+        await page.press('Tab');
+      }),
+    },
+    { name: 'level-background-empty', path: '/', ready: READY, widths: ONE, setup: steps(level('The Sunken Vault'), tab('Background')) },
     { name: 'level-2', path: '/', ready: READY, widths: ONE, setup: level('The Undercroft') },
 
     // The Room panel, on a room with adversaries, a full description and links.
@@ -102,8 +116,8 @@ export default {
       ready: READY,
       widths: ONE,
       setup: steps(select('room', 'r5'), async (page) => {
-        await page.click('.inspector textarea');
-        await page.eval("(() => { const t = document.querySelector('.inspector textarea'); t.setSelectionRange(t.value.length, t.value.length); })()");
+        await page.click('#inspector textarea');
+        await page.eval("(() => { const t = document.querySelector('#inspector textarea'); t.setSelectionRange(t.value.length, t.value.length); })()");
         await page.press('Enter');
         await page.type('- Stairs down to [[s');
       }),

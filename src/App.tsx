@@ -59,10 +59,8 @@ export function App() {
                 </div>
               </div>
             </section>
-            <aside id="inspector" aria-label="Inspector">
-              <div className="old-ui" data-ds-off>
-                <Inspector />
-              </div>
+            <aside id="inspector" aria-labelledby="inspector-title">
+              <Inspector />
             </aside>
           </div>
         </main>
