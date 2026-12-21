@@ -9,6 +9,7 @@ npm run dev           # http://localhost:5173
 npm test              # unit tests (geometry, links, history, the app's stylesheet)
 npm run test:visual   # every screen in headless Chrome, checked and pictured (needs Chrome)
 npm run build         # type-check + production build into dist/
+npm run check         # all three, as CI runs them on every push
 ```
 
 The editor is built from the components of a [design system](https://github.com/ilkkahanninen/designsystem), pinned as a git submodule. `DESIGN_SYSTEM=../designsystem npm run dev` runs it against a working copy instead.

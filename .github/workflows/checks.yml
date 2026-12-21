@@ -1,0 +1,32 @@
+name: Checks
+
+# The unit tests, the build and every screen in headless Chrome, on each push to any branch.
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The design system is a submodule: the build imports its CSS, scripts and fonts, and the visual
+          # tests are run by its audit.
+          submodules: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      # Every screen's picture and what the audit found on it.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: visual-report
+          path: build/visual
+          if-no-files-found: ignore
+          retention-days: 14

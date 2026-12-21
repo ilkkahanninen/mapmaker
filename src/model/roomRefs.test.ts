@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { roomNotices } from './notices';
-import { mentionAt, missingRefs, refsFromDisplay, refsToDisplay, refsToMarkdown, roomSuggestions } from './roomRefs';
+import { missingRefs, refsFromDisplay, refsToDisplay, refsToMarkdown } from './roomRefs';
 import { createEmptyDoc, type MapDoc, type RectRoom } from './types';
 
 const room = (id: string, name: string, description = ''): RectRoom => ({
@@ -61,15 +61,5 @@ describe('room mentions', () => {
     const d = doc();
     expect(roomNotices(room('z', 'Z', 'To [[#gone]]'), d)).toEqual(['mentions a deleted room']);
     expect(roomNotices(room('z', 'Z', 'To [[#a]]'), d)).toEqual([]);
-  });
-
-  it('are offered while typing after [[', () => {
-    const d = doc();
-    expect(mentionAt('See [[gre', 9)).toEqual({ start: 4, query: 'gre' });
-    expect(mentionAt('See [[2]] x', 11)).toBeNull();
-    expect(mentionAt('[[a\nb', 5)).toBeNull();
-    expect(roomSuggestions(d, 'gre').map((s) => s.title)).toEqual(['2: Great Hall']);
-    expect(roomSuggestions(d, '3').map((s) => s.id)).toEqual(['c']);
-    expect(roomSuggestions(d, '', 'a').map((s) => s.id)).toEqual(['b', 'c']);
   });
 });

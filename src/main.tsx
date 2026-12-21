@@ -5,12 +5,11 @@ import '@ds/fonts/fonts.css';
 import '@ds/dist/components.css';
 import './app.css';
 import '@ds/components/all.js';
-// The map and the print keep their own type.
+// The map and the print keep their own type. Barlow Condensed, for the names in the print's key, comes with
+// the design system's fonts.
 import '@fontsource/courier-prime/400.css';
 import '@fontsource/courier-prime/700.css';
 import '@fontsource-variable/fraunces';
-import '@fontsource/barlow-condensed/500.css';
-import '@fontsource/barlow-condensed/600.css';
 import './print.css';
 
 import { StrictMode } from 'react';
