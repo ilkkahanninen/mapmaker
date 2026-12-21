@@ -44,9 +44,10 @@ import {
   updateLevelLink,
   updateRoom,
 } from '../store/actions';
-import { currentLevel, useStore, type LevelTab, type RoomTab } from '../store/store';
+import { currentLevel, useStore, type LevelTab, type RoomTab, type Tool } from '../store/store';
 import { Icon, iconHref } from './Icon';
 import { renderMarkdown } from './Markdown';
+import { toolName } from './Toolbar';
 import { uploadBackground } from './uploadBackground';
 
 /** The inspector's forms save as they change: Enter sends nothing. */
@@ -710,16 +711,45 @@ function CorridorFeatures({ doc, corridor: c }: { doc: MapDoc; corridor: Corrido
   );
 }
 
+/** Changes one object on the current level. */
+const editStamp = (id: string, fn: (s: Stamp) => void, key?: string) =>
+  useStore.getState().changeLevel(
+    (l) => {
+      const s = l.stamps.find((x) => x.id === id);
+      if (s) fn(s);
+    },
+    { key },
+  );
+
+/** How an object lies on the map: in its own panel, and under the palette while it was the last one placed. */
+function StampFields({ stamp }: { stamp: Stamp }) {
+  return (
+    <>
+      <Slider
+        id="stamp-rotation"
+        label="Rotation"
+        min={-180}
+        max={180}
+        step={15}
+        value={stamp.rotation}
+        shown={`${Math.round(stamp.rotation)}°`}
+        onChange={(v) => editStamp(stamp.id, (s) => (s.rotation = v), `srot:${stamp.id}`)}
+      />
+      <Slider
+        id="stamp-size"
+        label="Size"
+        min={0.25}
+        max={6}
+        step={0.05}
+        value={stamp.scale}
+        shown={`${stamp.scale.toFixed(2)}×`}
+        onChange={(v) => editStamp(stamp.id, (s) => (s.scale = v), `sscale:${stamp.id}`)}
+      />
+    </>
+  );
+}
+
 function StampPanel({ stamp, back }: { stamp: Stamp; back: React.ReactNode }) {
-  const changeLevel = useStore((s) => s.changeLevel);
-  const edit = (fn: (s: Stamp) => void, key?: string) =>
-    changeLevel(
-      (l) => {
-        const s = l.stamps.find((x) => x.id === stamp.id);
-        if (s) fn(s);
-      },
-      { key },
-    );
   return (
     <>
       <header>
@@ -732,7 +762,7 @@ function StampPanel({ stamp, back }: { stamp: Stamp; back: React.ReactNode }) {
         <form noValidate onSubmit={preventSubmit}>
           <div>
             <label htmlFor="stamp-kind">Object</label>
-            <select id="stamp-kind" value={stamp.kind} onChange={(e) => edit((s) => (s.kind = e.target.value as StampKind))}>
+            <select id="stamp-kind" value={stamp.kind} onChange={(e) => editStamp(stamp.id, (s) => (s.kind = e.target.value as StampKind))}>
               {STAMP_KINDS.map((k) => (
                 <option key={k} value={k}>
                   {STAMPS[k].label}
@@ -740,26 +770,7 @@ function StampPanel({ stamp, back }: { stamp: Stamp; back: React.ReactNode }) {
               ))}
             </select>
           </div>
-          <Slider
-            id="stamp-rotation"
-            label="Rotation"
-            min={-180}
-            max={180}
-            step={15}
-            value={stamp.rotation}
-            shown={`${Math.round(stamp.rotation)}°`}
-            onChange={(v) => edit((s) => (s.rotation = v), `srot:${stamp.id}`)}
-          />
-          <Slider
-            id="stamp-size"
-            label="Size"
-            min={0.25}
-            max={6}
-            step={0.05}
-            value={stamp.scale}
-            shown={`${stamp.scale.toFixed(2)}×`}
-            onChange={(v) => edit((s) => (s.scale = v), `sscale:${stamp.id}`)}
-          />
+          <StampFields stamp={stamp} />
         </form>
       </div>
     </>
@@ -1173,38 +1184,177 @@ function MapSettings({ doc }: { doc: MapDoc }) {
   );
 }
 
+/** The tools with options of their own, which the inspector shows under the tool's name. */
+const TOOLS_WITH_OPTIONS: readonly Tool[] = ['pen', 'corridor', 'stamp', 'background'];
+
+/** The options of the tool in use. `placed` is the object selected while the Objects tool is in use: the one
+    it has just put on the map, as a rule. */
+function ToolPanel({ tool, level, placed, back }: { tool: Tool; level: Level; placed?: Stamp; back: React.ReactNode }) {
+  return (
+    <>
+      <header>
+        {back}
+        <h2 id="inspector-title" tabIndex={-1}>
+          {toolName(tool)}
+        </h2>
+      </header>
+      <div>
+        {tool === 'pen' && <PenOptions />}
+        {tool === 'corridor' && <CorridorOptions />}
+        {tool === 'background' && <BackgroundSection level={level} />}
+        {tool === 'stamp' && <ObjectChoices />}
+        {placed && (
+          <section aria-labelledby="placed-title">
+            <h3 id="placed-title">Selected: {STAMPS[placed.kind].label}</h3>
+            <div>
+              <form noValidate onSubmit={preventSubmit}>
+                <StampFields stamp={placed} />
+              </form>
+            </div>
+          </section>
+        )}
+      </div>
+    </>
+  );
+}
+
+function PenOptions() {
+  const penSize = useStore((s) => s.penSize);
+  const penColor = useStore((s) => s.penColor);
+  const inkColor = useStore((s) => s.doc.settings.inkColor);
+  return (
+    <form noValidate onSubmit={preventSubmit}>
+      <div>
+        <label htmlFor="pen-colour">Colour</label>
+        <div>
+          <input type="color" id="pen-colour" value={penColor} onChange={(e) => useStore.setState({ penColor: e.target.value })} />
+          {penColor !== inkColor && (
+            <button type="button" onClick={() => useStore.setState({ penColor: inkColor })}>
+              Use the map’s ink
+            </button>
+          )}
+        </div>
+      </div>
+      <Slider
+        id="pen-size"
+        label="Thickness"
+        min={1}
+        max={24}
+        step={0.5}
+        value={penSize}
+        shown={String(penSize)}
+        onChange={(v) => useStore.setState({ penSize: v })}
+      />
+    </form>
+  );
+}
+
+function CorridorOptions() {
+  const width = useStore((s) => s.doc.settings.corridorWidth);
+  return (
+    <form noValidate onSubmit={preventSubmit}>
+      <Slider
+        id="new-corridor-width"
+        label="Width of new corridors"
+        min={4}
+        max={80}
+        step={1}
+        value={width}
+        shown={String(width)}
+        onChange={(v) =>
+          useStore.getState().change(
+            (d) => {
+              d.settings.corridorWidth = v;
+            },
+            { key: 'corridor-width-default' },
+          )
+        }
+      />
+    </form>
+  );
+}
+
+/** The objects to place, drawn as the map draws them: in its ink, on its paper. */
+function ObjectChoices() {
+  const chosen = useStore((s) => s.stampKind);
+  const { inkColor, paperColor } = useStore((s) => s.doc.settings);
+  return (
+    <form noValidate onSubmit={preventSubmit}>
+      <fieldset className="pictures">
+        <legend>Object to place</legend>
+        {STAMP_KINDS.map((k) => (
+          <label key={k}>
+            <input type="radio" name="object" value={k} checked={k === chosen} onChange={() => useStore.setState({ stampKind: k })} />
+            <svg viewBox="-18 -18 36 36" aria-hidden="true">
+              <rect x={-18} y={-18} width={36} height={36} fill={paperColor} />
+              {STAMPS[k].art({ ink: inkColor, paper: paperColor })}
+            </svg>
+            <span>{STAMPS[k].label}</span>
+          </label>
+        ))}
+      </fieldset>
+    </form>
+  );
+}
+
 export function Inspector() {
   const doc = useStore((s) => s.doc);
   const level = useStore(currentLevel);
   const sel = useStore((s) => s.selection);
+  const tool = useStore((s) => s.tool);
+  const toolPicked = useStore((s) => s.toolPicked);
+  const hasOptions = TOOLS_WITH_OPTIONS.includes(tool);
 
-  // The way back to the level's own panel, first in the header as a list-detail's back button is. The focus
-  // goes to the level panel's heading, since the button it was on is gone.
-  const back = (
+  // The way back, first in the header as a list-detail's back button is. The focus goes to the heading of the
+  // panel it opens, since the button it was on is gone.
+  const back = (label: string, go: () => void) => (
     <button
       type="button"
       onClick={() => {
-        useStore.getState().select(null);
+        go();
         requestAnimationFrame(() => document.getElementById('inspector-title')?.focus());
       }}
     >
       <Icon name="arrow-left" />
-      {levelLabel(doc, level)}
+      {label}
     </button>
   );
+  const { select, setTool } = useStore.getState();
+  // From something selected: to the options of the tool in use, or to the level.
+  const backFromSelection = back(hasOptions ? toolName(tool) : levelLabel(doc, level), () => select(null));
 
-  if (sel?.kind === 'room') {
-    const room = level.rooms.find((r) => r.id === sel.id);
-    if (room) return <RoomPanel key={room.id} doc={doc} room={room} back={back} />;
-  } else if (sel?.kind === 'corridor') {
-    const c = level.corridors.find((x) => x.id === sel.id);
-    if (c) return <CorridorPanel doc={doc} corridor={c} back={back} />;
-  } else if (sel?.kind === 'stamp') {
-    const s = level.stamps.find((x) => x.id === sel.id);
-    if (s) return <StampPanel stamp={s} back={back} />;
-  } else if (sel?.kind === 'scribble') {
-    const s = level.scribbles.find((x) => x.id === sel.id);
-    if (s) return <ScribblePanel scribble={s} back={back} />;
+  // The Objects tool selects what it places. Its palette stays, with the placed object's fields under it, so
+  // the next object is one press away.
+  const placed = tool === 'stamp' && sel?.kind === 'stamp' ? level.stamps.find((x) => x.id === sel.id) : undefined;
+
+  const selected = () => {
+    if (sel?.kind === 'room') {
+      const room = level.rooms.find((r) => r.id === sel.id);
+      return room && <RoomPanel key={room.id} doc={doc} room={room} back={backFromSelection} />;
+    }
+    if (sel?.kind === 'corridor') {
+      const c = level.corridors.find((x) => x.id === sel.id);
+      return c && <CorridorPanel doc={doc} corridor={c} back={backFromSelection} />;
+    }
+    if (sel?.kind === 'stamp') {
+      const s = level.stamps.find((x) => x.id === sel.id);
+      return s && <StampPanel stamp={s} back={backFromSelection} />;
+    }
+    if (sel?.kind === 'scribble') {
+      const s = level.scribbles.find((x) => x.id === sel.id);
+      return s && <ScribblePanel scribble={s} back={backFromSelection} />;
+    }
+  };
+
+  // The later of the two shows: the tool picked, or the thing selected.
+  const panel = placed || (hasOptions && toolPicked) ? undefined : selected();
+  if (panel) return panel;
+  if (hasOptions) {
+    const toLevel = back(levelLabel(doc, level), () => {
+      select(null);
+      setTool('select');
+    });
+    return <ToolPanel key={tool} tool={tool} level={level} placed={placed} back={toLevel} />;
   }
   return <LevelPanel key={level.id} doc={doc} level={level} />;
 }

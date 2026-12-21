@@ -72,12 +72,9 @@ export default {
       reason: "the map is the user's drawing: its colours are the map's paper and ink settings, and its type is the print's",
     },
     { selector: '.print-root', reason: 'the printed pages keep their own type and colours (owner, 2026-12-20)' },
-    // Until the last region moves: the regions not moved yet, and the old stylesheet that styles them.
-    { selector: '.old-ui', reason: 'a region not moved to the design system yet' },
-    { check: 'tokens', message: 'old-ui-', reason: 'the old stylesheet, which styles only the regions not moved yet' },
   ],
 
-  // Every screen is enforced: the regions not moved yet are set aside by the exceptions above.
+  // Every screen is enforced.
   screens: [
     // The Level panel, shown when nothing is selected.
     { name: 'level', path: '/', ready: READY, widths: MOST },
@@ -127,10 +124,19 @@ export default {
     { name: 'object', path: '/', ready: READY, widths: ONE, setup: select('stamp', 't9') },
     { name: 'scribble', path: '/', ready: READY, widths: ONE, setup: select('scribble', 's1') },
 
-    // The tools with options of their own.
+    // The tools with options of their own, in the inspector.
     { name: 'tool-pen', path: '/', ready: READY, widths: ONE, setup: tool('Pen') },
     { name: 'tool-corridor', path: '/', ready: READY, widths: ONE, setup: tool('Corridor') },
     { name: 'tool-objects', path: '/', ready: READY, widths: [820, 1300], setup: tool('Objects') },
+    // An object just placed: the palette stays, and the object's own fields come under it.
+    {
+      name: 'tool-objects-placed',
+      path: '/',
+      ready: READY,
+      widths: [820, 1300],
+      setup: steps(tool('Objects'), async (page) => page.clickAt(await onMap(page, 1450, 900))),
+    },
+    { name: 'tool-background', path: '/', ready: READY, widths: ONE, setup: tool('Image') },
     {
       name: 'tool-background-empty',
       path: '/',
@@ -180,7 +186,7 @@ export default {
         // The map is fitted to the window after the app starts: find the mark once it has stopped moving.
         await page.settle();
         await page.hoverAt(await page.point('.room-notice'));
-        await page.wait("document.querySelector('.notice-tip')");
+        await page.wait("document.querySelector('[role=tooltip]:popover-open')");
       },
     },
 

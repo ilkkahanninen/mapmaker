@@ -16,16 +16,16 @@ const room = (name: string, description: string): RectRoom => ({
 
 describe('roomNotices', () => {
   it('lists a missing title and description', () => {
-    expect(roomNotices(room('', ''))).toEqual(['Missing title', 'Missing description']);
+    expect(roomNotices(room('', ''))).toEqual(['missing title', 'missing description']);
   });
 
   it('treats whitespace as missing', () => {
-    expect(roomNotices(room('  ', '\n\n'))).toEqual(['Missing title', 'Missing description']);
+    expect(roomNotices(room('  ', '\n\n'))).toEqual(['missing title', 'missing description']);
   });
 
   it('lists only what is missing', () => {
-    expect(roomNotices(room('Cellar', ''))).toEqual(['Missing description']);
-    expect(roomNotices(room('', 'Damp.'))).toEqual(['Missing title']);
+    expect(roomNotices(room('Cellar', ''))).toEqual(['missing description']);
+    expect(roomNotices(room('', 'Damp.'))).toEqual(['missing title']);
   });
 
   it('has no notices for a complete room', () => {

@@ -59,7 +59,7 @@ describe('room mentions', () => {
 
   it('give a notice for a deleted room', () => {
     const d = doc();
-    expect(roomNotices(room('z', 'Z', 'To [[#gone]]'), d)).toEqual(['Mentions a deleted room']);
+    expect(roomNotices(room('z', 'Z', 'To [[#gone]]'), d)).toEqual(['mentions a deleted room']);
     expect(roomNotices(room('z', 'Z', 'To [[#a]]'), d)).toEqual([]);
   });
 

@@ -7,7 +7,7 @@ import { Menus } from './ui/Menus';
 import { Inspector } from './ui/Inspector';
 import { LevelTabs, levelTabId } from './ui/LevelTabs';
 import { StatusLine } from './ui/StatusLine';
-import { ToolOptions, ToolRail } from './ui/Toolbar';
+import { ToolRail } from './ui/Toolbar';
 import { AppHeader, MapHeader } from './ui/TopBar';
 
 export function App() {
@@ -50,13 +50,7 @@ export function App() {
               <LevelTabs />
               <div role="tabpanel" id="map-panel" aria-labelledby={levelTabId(levelId)} className="flush">
                 <ToolRail />
-                {/* Not moved to the design system yet: the old stylesheet styles it, and the system stays out. */}
-                <div className="old-ui" data-ds-off>
-                  <div className="canvas-wrap">
-                    <MapCanvas />
-                    <ToolOptions />
-                  </div>
-                </div>
+                <MapCanvas />
               </div>
             </section>
             <aside id="inspector" aria-labelledby="inspector-title">

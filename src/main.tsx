@@ -12,16 +12,12 @@ import '@fontsource-variable/fraunces';
 import '@fontsource/barlow-condensed/500.css';
 import '@fontsource/barlow-condensed/600.css';
 import './print.css';
-// The old stylesheet, for the regions not moved yet, as a file of its own.
-import oldStyles from './old-ui.css?url';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { restore, startAutosave } from './store/persistence';
 import { useStore } from './store/store';
-
-document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: oldStyles }));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

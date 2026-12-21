@@ -1,3 +1,16 @@
 /* Mapmaker's own stylesheet: it places the design system's components and lays out the editor,
    with --ds-* tokens only. A component that can't do what the editor needs is fixed in the design
    system, never here. src/styles.test.ts checks this file. */
+
+/* The map: the user's drawing, on a backdrop with a dot at every step of the grid. MapCanvas sets how far
+   apart the dots are, and where they start, as the map is zoomed and moved. */
+.map-canvas {
+  display: block;
+  block-size: 100%;
+  background-color: var(--ds-color-bg-sunken);
+  background-image: radial-gradient(circle, var(--ds-color-border-button) var(--ds-border-width-thin), transparent calc(var(--ds-border-width-thin) * 1.2));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}

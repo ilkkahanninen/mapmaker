@@ -1,6 +1,12 @@
+/* The print view only exists while printing. */
+@media screen {
+  .print-root {
+    display: none;
+  }
+}
+
 @media print {
-  /* What the print shared with the editor's old stylesheet, which now keeps its rules inside the
-     regions not moved to the design system yet. They come first, so the rules below still win. */
+  /* What the print once shared with the editor. It comes first, so the rules below still win. */
   .print-root * {
     box-sizing: border-box;
   }

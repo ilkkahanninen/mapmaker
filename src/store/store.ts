@@ -59,6 +59,8 @@ export interface State {
   levelViews: Record<string, View>;
   selection: Selection;
   tool: Tool;
+  /** The tool was picked after the last selection: the inspector shows the tool's options, if it has any. */
+  toolPicked: boolean;
   stampKind: StampKind;
   view: View;
   snap: boolean;
@@ -145,6 +147,7 @@ export const useStore = create<State>()((set, get) => {
     levelViews: {},
     selection: null,
     tool: 'select',
+    toolPicked: false,
     stampKind: 'door',
     view: { x: 300, y: 200, zoom: 1 },
     snap: false,
@@ -219,11 +222,11 @@ export const useStore = create<State>()((set, get) => {
     },
 
     select(selection) {
-      set({ selection });
+      set({ selection, toolPicked: false });
     },
 
     setTool(tool) {
-      set({ tool });
+      set({ tool, toolPicked: true });
     },
 
     setView(view) {

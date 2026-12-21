@@ -102,10 +102,6 @@ export function MapCanvas() {
   const [hover, setHover] = useState<Pt | null>(null);
   const [panning, setPanning] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
-  /** Room whose notice mark is hovered, for the tooltip. */
-  const [noticeRoom, setNoticeRoom] = useState<string | null>(null);
-  /** Adversary token under the pointer, for its name. */
-  const [advTip, setAdvTip] = useState<{ roomId: string; id: string } | null>(null);
   /** An adversary being dragged to another room: where it is and the room it would go to. */
   const [advDrag, setAdvDrag] = useState<{ roomId: string; id: string; x: number; y: number; over: string | null } | null>(null);
   const session = useRef<Session | null>(null);
@@ -338,7 +334,6 @@ export function MapCanvas() {
       st.select(null);
       target = { kind: 'map' };
     }
-    setAdvTip(null);
     openContextMenu(x, y, target);
   };
 
@@ -445,7 +440,6 @@ export function MapCanvas() {
         // An adversary token: click to show it in its room's panel, drag it to another room.
         if (hitKind === 'adversary' && hitId && hitEl?.dataset.room) {
           session.current = { type: 'adversary', roomId: hitEl.dataset.room, id: hitId, start: p, moved: false };
-          setAdvTip(null);
           return;
         }
         if (hitKind && hitKind !== 'background' && hitId) {
@@ -788,7 +782,6 @@ export function MapCanvas() {
     const number = first + i;
     return [{ room: r, number, list, at: noticeAnchor(labelPoint(r), number, numberSize) }];
   });
-  const tip = notices.find((n) => n.room.id === noticeRoom);
 
   return (
     <>
@@ -849,10 +842,7 @@ export function MapCanvas() {
                     aria-label={a.name.trim() || 'Unnamed adversary'}
                     opacity={advDrag?.id === m.id ? 0.3 : 1}
                     style={tool === 'select' ? { cursor: 'grab' } : undefined}
-                    onPointerEnter={(e) => {
-                      if (!e.buttons) setAdvTip({ roomId: r.id, id: m.id });
-                    }}
-                    onPointerLeave={() => setAdvTip((t) => (t?.id === m.id ? null : t))}
+                    data-ds-tooltip=""
                   >
                     <circle cx={m.x} cy={m.y} r={m.r} fill="#a3332b" stroke={paperColor} strokeWidth={m.r * 0.22} />
                     <text
@@ -885,11 +875,7 @@ export function MapCanvas() {
                 data-id={room.id}
                 role="img"
                 aria-label={`Room ${number}: ${list.join(', ')}`}
-                onPointerEnter={(e) => {
-                  if (!e.buttons) setNoticeRoom(room.id);
-                }}
-                onPointerLeave={() => setNoticeRoom((id) => (id === room.id ? null : id))}
-                onPointerDown={() => setNoticeRoom(null)}
+                data-ds-tooltip=""
               >
                 <circle cx={at.x} cy={at.y} r={at.r} fill="#c2610c" stroke={paperColor} strokeWidth={at.r * 0.22} />
                 <path
@@ -963,38 +949,7 @@ export function MapCanvas() {
           )}
         </g>
       </svg>
-      {advTip && !advDrag && <AdversaryTip level={level} tip={advTip} view={view} numberSize={numberSize} />}
-      {tip && (
-        <NoticeTip
-          x={view.x + tip.at.x * z}
-          y={view.y + tip.at.y * z}
-          r={tip.at.r * z}
-          number={tip.number}
-          name={tip.room.name}
-          list={tip.list}
-        />
-      )}
     </>
-  );
-}
-
-/** Tooltip over a notice mark; flips below the mark near the top edge. */
-function NoticeTip(props: { x: number; y: number; r: number; number: number; name: string; list: string[] }) {
-  const below = props.y - props.r < 70;
-  const title = props.name.trim() ? `${props.number}: ${props.name.trim()}` : `Room ${props.number}`;
-  return (
-    <div
-      className={`notice-tip${below ? ' below' : ''}`}
-      role="tooltip"
-      style={{ left: props.x, top: below ? props.y + props.r : props.y - props.r }}
-    >
-      <strong>{title}</strong>
-      <ul>
-        {props.list.map((n) => (
-          <li key={n}>{n}</li>
-        ))}
-      </ul>
-    </div>
   );
 }
 
@@ -1028,31 +983,5 @@ function AdversaryDrag(props: {
         {adversaryInitial(a.name)}
       </text>
     </g>
-  );
-}
-
-/** The name of the adversary token under the pointer. */
-function AdversaryTip(props: { level: Level; tip: { roomId: string; id: string }; view: View; numberSize: number }) {
-  const room = props.level.rooms.find((r) => r.id === props.tip.roomId);
-  const a = room?.adversaries.find((x) => x.id === props.tip.id);
-  if (!room || !a) return null;
-  const doc = useStore.getState().doc;
-  const arrows = levelLinkArrows(doc, room.id) ?? [];
-  const m = roomMarkers(room, { up: arrows.includes(LEVEL_UP), down: arrows.includes(LEVEL_DOWN) }, props.numberSize).find(
-    (x) => x.type === 'adversary' && x.id === a.id,
-  );
-  if (!m || m.type !== 'adversary') return null;
-  const { zoom } = props.view;
-  const x = props.view.x + m.x * zoom;
-  const top = props.view.y + (m.y - m.r) * zoom;
-  const below = top < 70;
-  return (
-    <div
-      className={`notice-tip adversary-tip${below ? ' below' : ''}`}
-      role="tooltip"
-      style={{ left: x, top: below ? props.view.y + (m.y + m.r) * zoom : top }}
-    >
-      {a.name.trim() || 'Unnamed adversary'}
-    </div>
   );
 }

@@ -13,7 +13,6 @@ const SRC = new URL('./', import.meta.url).pathname;
 const DESIGN_SYSTEM = resolve(process.env.DESIGN_SYSTEM ?? new URL('../designsystem', import.meta.url).pathname);
 // Stylesheets with a look of their own, which this test leaves alone.
 const EXCUSED: Record<string, string> = {
-  'old-ui.css': 'the old stylesheet, which styles only the regions not moved yet, and goes with the last of them',
   'print.css': 'the printed pages keep their own type and colours (owner decision 2026-12-20)',
 };
 
