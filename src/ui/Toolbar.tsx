@@ -2,38 +2,40 @@ import { useState } from 'react';
 import { STAMP_KINDS } from '../model/types';
 import { STAMPS } from '../stamps/library';
 import { currentLevel, useStore, type Tool } from '../store/store';
-import { TOOL_ICONS } from './icons';
+import { Icon } from './Icon';
 import { uploadBackground } from './uploadBackground';
 
-const TOOLS: { tool: Tool; label: string; key: string }[] = [
-  { tool: 'select', label: 'Select', key: 'V' },
-  { tool: 'rect', label: 'Rectangle room', key: 'R' },
-  { tool: 'polygon', label: 'Polygon room', key: 'P' },
-  { tool: 'corridor', label: 'Corridor', key: 'C' },
-  { tool: 'pen', label: 'Pen', key: 'D' },
-  { tool: 'stamp', label: 'Objects', key: 'S' },
-  { tool: 'background', label: 'Background image', key: 'B' },
+/** The tools: the full name for the tooltip, one word under the icon, the key and the sprite's icon. */
+const TOOLS: { tool: Tool; label: string; word: string; key: string; icon: string }[] = [
+  { tool: 'select', label: 'Select', word: 'Select', key: 'V', icon: 'pointer' },
+  { tool: 'rect', label: 'Rectangle room', word: 'Rectangle', key: 'R', icon: 'rectangle' },
+  { tool: 'polygon', label: 'Polygon room', word: 'Polygon', key: 'P', icon: 'polygon' },
+  { tool: 'corridor', label: 'Corridor', word: 'Corridor', key: 'C', icon: 'route' },
+  { tool: 'pen', label: 'Pen', word: 'Pen', key: 'D', icon: 'scribble' },
+  { tool: 'stamp', label: 'Objects', word: 'Objects', key: 'S', icon: 'rubber-stamp' },
+  { tool: 'background', label: 'Background image', word: 'Image', key: 'B', icon: 'photo' },
 ];
 
-export function Toolbar() {
+/** The design system's tool rail beside the map. The keys work while focus is in the map's pane. */
+export function ToolRail() {
   const tool = useStore((s) => s.tool);
   const setTool = useStore((s) => s.setTool);
   return (
-    <nav className="toolbar" aria-label="Tools">
+    <div role="toolbar" aria-label="Tools" aria-orientation="vertical">
       {TOOLS.map((t) => (
         <button
           key={t.tool}
-          className={`tool-btn ${tool === t.tool ? 'active' : ''}`}
-          title={`${t.label} (${t.key})`}
-          aria-label={t.label}
+          type="button"
           aria-pressed={tool === t.tool}
+          data-ds-tooltip={t.label}
+          data-ds-shortcut={t.key}
           onClick={() => setTool(t.tool)}
         >
-          {TOOL_ICONS[t.tool]}
-          <span className="tool-key">{t.key}</span>
+          <Icon name={t.icon} />
+          {t.word}
         </button>
       ))}
-    </nav>
+    </div>
   );
 }
 

@@ -1,3 +1,5 @@
+import { formatShortcut } from '@ds/components/keys.js';
+import { announce } from '@ds/components/status.js';
 import { levelLabel, roomTitle } from '../model/links';
 import { stackNeighbours } from '../model/objects';
 import { STAMPS } from '../stamps/library';
@@ -52,7 +54,9 @@ function deleteLevelItem(levelId: string): MenuItem[] {
       run: () => {
         const rooms = level.rooms.length;
         const what = rooms ? ` and its ${rooms} room${rooms === 1 ? '' : 's'}` : '';
-        if (confirm(`Delete ${levelLabel(doc, level)}${what}? You can undo this.`)) deleteLevel(level.id);
+        // Undo brings it back, so it goes at once and the status line says so (owner, 2026-12-20).
+        deleteLevel(level.id);
+        announce(`Deleted ${levelLabel(doc, level)}${what}. Undo (${formatShortcut('Mod+Z')}) brings it back.`, { tone: 'info' });
       },
     },
   ];
@@ -150,7 +154,7 @@ export function menuEntries(target: MenuTarget): MenuEntry[] {
       const bg = level.background;
       const upload = async () => {
         const error = await uploadBackground();
-        if (error) alert(error);
+        if (error) announce(error, { level: 'alert', tone: 'danger' });
       };
       return tidy([
         { label: bg ? 'Replace background image…' : 'Upload background image…', run: upload },

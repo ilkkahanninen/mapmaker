@@ -1,3 +1,5 @@
+import { formatShortcut } from '@ds/components/keys.js';
+import { announce } from '@ds/components/status.js';
 import { useEffect, useRef, useState } from 'react';
 import { BOLT_SVG, toggleBoltEdit } from '../model/bolt';
 import { mentionAt, refsFromDisplay, refsToDisplay, roomSuggestions } from '../model/roomRefs';
@@ -787,10 +789,12 @@ function EventTableEditor({
 }) {
   const changeDie = (die: number) => {
     const dropped = table.entries.slice(die).filter((e) => e.trim()).length;
-    if (dropped && !confirm(`A d${die} has ${die} rows, so ${dropped} filled row${dropped === 1 ? '' : 's'} will be removed. You can undo this.`)) {
-      return;
-    }
     setEventTableDie(table.id, die);
+    // Undo brings the rows back, so the change is made at once and the status line says so (owner, 2026-12-20).
+    if (dropped) {
+      const rows = dropped === 1 ? '1 filled row was' : `${dropped} filled rows were`;
+      announce(`A d${die} has ${die} rows, so ${rows} removed. Undo (${formatShortcut('Mod+Z')}) brings ${dropped === 1 ? 'it' : 'them'} back.`, { tone: 'info' });
+    }
   };
   return (
     <div className="card event-card">
@@ -1093,13 +1097,13 @@ export function Inspector() {
   }
 
   return (
-    <aside className="inspector">
+    <div className="inspector">
       {sel && (
         <button className="back link" onClick={() => useStore.getState().select(null)}>
           ← {levelLabel(doc, level)} settings
         </button>
       )}
       {body}
-    </aside>
+    </div>
   );
 }

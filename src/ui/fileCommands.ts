@@ -1,4 +1,5 @@
 import { confirmDialog } from '@ds/components/dialog.js';
+import { announce } from '@ds/components/status.js';
 import { createEmptyDoc } from '../model/types';
 import { exportJson, importJson, pickFile } from '../store/persistence';
 import { useStore } from '../store/store';
@@ -24,7 +25,7 @@ export async function openMap() {
     st().replaceDoc(await importJson(file), true);
     st().requestFit();
   } catch (err) {
-    alert(err instanceof Error ? err.message : 'Could not open that file.');
+    announce(err instanceof Error ? err.message : 'Could not open that file.', { level: 'alert', tone: 'danger' });
   }
 }
 

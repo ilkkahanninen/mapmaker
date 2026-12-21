@@ -160,93 +160,11 @@ textarea {
   color: var(--ui-muted);
 }
 
-/* ---------- Layout ---------- */
-
-.app {
-  display: grid;
-  grid-template-rows: 48px 1fr;
-  height: 100vh;
-}
-.main {
-  display: grid;
-  grid-template-columns: 52px 1fr 330px;
-  min-height: 0;
-}
-
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-panel);
-}
-.brand {
-  font-family: var(--display);
-  font-weight: 700;
-  font-size: 19px;
-  letter-spacing: -0.01em;
-}
-.title-input {
-  max-width: 260px;
-  font-weight: 600;
-}
-.topbar .group {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.menubar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.menubar-button {
-  border-color: transparent;
-  background: none;
-  padding: 4px 9px;
-}
-.menubar-button:hover:not(:disabled),
-.menubar-button[aria-expanded='true'] {
-  border-color: transparent;
-  background: var(--accent-soft);
-}
-.topbar .zoom {
-  min-width: 44px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-muted);
-}
-
-.toolbar {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 10px 0;
-  border-right: 1px solid var(--ui-border);
-  background: var(--ui-panel);
-}
-.tool-btn {
-  position: relative;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border-color: transparent;
-  background: none;
-}
-.tool-btn .tool-key {
-  position: absolute;
-  right: 3px;
-  bottom: 1px;
-  font-size: 9px;
-  color: var(--ui-muted);
-}
+/* ---------- Layout: the design system's shell. The map's region and the inspector are flex items of their panes. ---------- */
 
 .canvas-wrap {
   position: relative;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -324,9 +242,6 @@ textarea {
   -webkit-touch-callout: none;
 }
 
-.level-tabs .level-tab {
-  -webkit-touch-callout: none;
-}
 
 .floating {
   position: absolute;
@@ -396,65 +311,11 @@ textarea {
   color: var(--accent);
 }
 
-.level-tabs {
-  position: absolute;
-  left: 10px;
-  bottom: 0;
-  right: 10px;
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  pointer-events: none;
-  overflow-x: auto;
-}
-.level-tab {
-  pointer-events: auto;
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  border-radius: 7px 7px 0 0;
-  border-bottom: none;
-  padding: 5px 12px 6px;
-  background: rgba(250, 247, 241, 0.75);
-  color: var(--ui-muted);
-  white-space: nowrap;
-  box-shadow: 0 -1px 6px rgba(40, 25, 10, 0.08);
-}
-.level-tab:hover:not(:disabled) {
-  background: var(--ui-panel);
-}
-.level-tab.active {
-  background: var(--ui-panel);
-  color: var(--ui-text);
-  border-color: var(--ui-border);
-  padding-bottom: 8px;
-}
-.level-tab .level-num {
-  font-family: var(--heading);
-  font-weight: 600;
-  font-size: 14px;
-  letter-spacing: 0.04em;
-}
-.level-tab .level-name {
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.level-tab .level-range {
-  font-family: 'Courier Prime', monospace;
-  font-size: 12px;
-  color: var(--ui-muted);
-}
-.level-tab.add {
-  font-size: 16px;
-  line-height: 1;
-  padding: 5px 11px 7px;
-}
-
 /* ---------- Inspector ---------- */
 
 .inspector {
-  border-left: 1px solid var(--ui-border);
+  flex: 1 1 auto;
+  min-height: 0;
   background: var(--ui-panel);
   overflow-y: auto;
   padding: 14px 16px 40px;

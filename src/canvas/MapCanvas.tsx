@@ -32,10 +32,11 @@ import {
 } from '../store/actions';
 import { adversaryInitial, roomMarkers } from '../model/markers';
 import { LONG_TAP_MS, closeContextMenu, openContextMenu } from '../ui/Menus';
-import { displayArrow, firstNumber, LEVEL_DOWN, LEVEL_UP, levelLinkArrows } from '../model/links';
+import { displayArrow, firstNumber, LEVEL_DOWN, LEVEL_UP, levelLabel, levelLinkArrows } from '../model/links';
 import { noticeAnchor, roomNotices } from '../model/notices';
 import { placeContents, roomContents, type RoomContents } from '../model/objects';
-import { currentLevel, useStore, type MenuTarget, type SelKind, type Tool, type View } from '../store/store';
+import { currentLevel, useStore, type MenuTarget, type SelKind, type View } from '../store/store';
+import { registerShortcut } from '@ds/components/keys.js';
 import { SelectionOverlay } from './Handles';
 import { MapLayers } from './MapLayers';
 import { scribblePath } from './strokes';
@@ -71,16 +72,6 @@ type Preview =
   | null;
 
 const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'file']);
-
-const TOOL_KEYS: Record<string, Tool> = {
-  v: 'select',
-  r: 'rect',
-  p: 'polygon',
-  c: 'corridor',
-  d: 'pen',
-  s: 'stamp',
-  b: 'background',
-};
 
 const DRAG_THRESHOLD = 3;
 
@@ -206,8 +197,59 @@ export function MapCanvas() {
     return () => svg.removeEventListener('wheel', onWheel);
   }, [toWorld, zoomAt]);
 
-  // Keyboard shortcuts.
+  // Keys. The tools, Fit, Snap and zoom are their buttons' own (data-ds-shortcut) and work while focus is in
+  // the map's pane. The map's own keys work while the map has focus, and the shortcut overlay lists them.
   useEffect(() => {
+    const svg = svgRef.current!;
+    const st = useStore.getState;
+    const drawingPolygon = () => st().tool === 'polygon' && polyRef.current.length > 0;
+    const escape = () => {
+      if (drawingPolygon()) {
+        setPoly([]);
+        setHover(null);
+      } else if (session.current) {
+        session.current = null;
+        setPreview(null);
+        setAdvDrag(null);
+      } else st().select(null);
+    };
+    const remove = () => {
+      if (drawingPolygon()) setPoly((p) => p.slice(0, -1));
+      else deleteSelection();
+    };
+    const nudge = (dx: number, dy: number) => () => {
+      if (st().selection) nudgeSelection(dx, dy);
+    };
+    const toLevel = (step: number) => () => {
+      const s = st();
+      const next = s.doc.levels[s.doc.levels.findIndex((l) => l.id === currentLevel(s).id) + step];
+      if (next) s.setLevel(next.id);
+    };
+    const onMap = { group: 'Map', scope: svg };
+    const ARROWS = [
+      ['ArrowLeft', 'left', -1, 0],
+      ['ArrowRight', 'right', 1, 0],
+      ['ArrowUp', 'up', 0, -1],
+      ['ArrowDown', 'down', 0, 1],
+    ] as const;
+    const removers = [
+      registerShortcut({ ...onMap, keys: 'Space', name: 'Pan the map while held', run: () => {
+        spaceRef.current = true;
+        setSpaceHeld(true);
+      } }),
+      registerShortcut({ ...onMap, keys: 'Escape', name: 'Cancel, or clear the selection', run: escape }),
+      registerShortcut({ ...onMap, keys: 'Delete', name: 'Delete the selection', run: remove }),
+      registerShortcut({ ...onMap, keys: 'Backspace', name: 'Delete the selection', run: remove }),
+      registerShortcut({ ...onMap, keys: 'Enter', name: 'Finish the polygon', run: () => drawingPolygon() && finishPolygon() }),
+      ...ARROWS.flatMap(([key, way, dx, dy]) => [
+        registerShortcut({ ...onMap, keys: key, name: `Move the selection ${way}`, run: nudge(dx, dy) }),
+        registerShortcut({ ...onMap, keys: `Shift+${key}`, name: `Move the selection ${way} by 10`, run: nudge(dx * 10, dy * 10) }),
+      ]),
+      registerShortcut({ group: 'Map', scope: '#map-pane', keys: 'PageUp', name: 'Previous level', run: toLevel(-1) }),
+      registerShortcut({ group: 'Map', scope: '#map-pane', keys: 'PageDown', name: 'Next level', run: toLevel(1) }),
+    ];
+
+    // Keys with a modifier that act on the selection, and leaving a text field.
     const onKeyDown = (e: KeyboardEvent) => {
       // The design system's keys have run this key's command already (Undo and Redo are the Edit
       // menu's), or it belongs to an open menu or dialog.
@@ -216,7 +258,7 @@ export function MapCanvas() {
       if (el.closest?.('[role="menu"]')) return;
       const typing = !!el.closest?.('input, textarea, select, [contenteditable="true"]');
       const mod = e.metaKey || e.ctrlKey;
-      const st = useStore.getState();
+      const s = st();
       const key = e.key.toLowerCase();
 
       // Ctrl+Y redoes too, everywhere but in text fields, which have their own undo.
@@ -225,11 +267,12 @@ export function MapCanvas() {
         (el instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(el.type));
       if (mod && key === 'y' && !textField) {
         e.preventDefault();
-        st.redo();
+        s.redo();
         return;
       }
       if (typing) {
-        if (e.key === 'Escape') el.blur();
+        // Escape leaves the field for the map, where the map's keys work again.
+        if (e.key === 'Escape') svg.focus();
         return;
       }
       if (mod && key === 'd') {
@@ -238,73 +281,10 @@ export function MapCanvas() {
         return;
       }
       // Drawing order of objects: ⌘↑/⌘↓ one step, ⇧⌘↑/⇧⌘↓ to the front or back.
-      if (mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && st.selection?.kind === 'stamp') {
+      if (mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && s.selection?.kind === 'stamp') {
         e.preventDefault();
         const up = e.key === 'ArrowUp';
-        restackStamp(st.selection.id, e.shiftKey ? (up ? 'front' : 'back') : up ? 'forward' : 'backward');
-        return;
-      }
-      if (mod || e.altKey) return;
-
-      // Space presses a focused control. Elsewhere, held, it pans the map.
-      if (e.key === ' ' && el.closest?.('button, a[href], summary, [tabindex]')) return;
-      if (e.key === ' ') {
-        e.preventDefault();
-        spaceRef.current = true;
-        setSpaceHeld(true);
-        return;
-      }
-
-      if (st.tool === 'polygon' && polyRef.current.length) {
-        if (e.key === 'Enter') return finishPolygon();
-        if (e.key === 'Escape') {
-          setPoly([]);
-          setHover(null);
-          return;
-        }
-        if (e.key === 'Backspace' || e.key === 'Delete') {
-          setPoly((p) => p.slice(0, -1));
-          return;
-        }
-      }
-
-      if (e.key === 'Escape') {
-        if (session.current) {
-          session.current = null;
-          setPreview(null);
-          setAdvDrag(null);
-        } else st.select(null);
-        return;
-      }
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        deleteSelection();
-        return;
-      }
-      if (e.key.startsWith('Arrow') && st.selection) {
-        e.preventDefault();
-        const step = e.shiftKey ? 10 : 1;
-        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
-        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-        nudgeSelection(dx, dy);
-        return;
-      }
-      const svg = svgRef.current;
-      if ((e.key === '+' || e.key === '=') && svg) return zoomAt(svg.clientWidth / 2, svg.clientHeight / 2, 1.25);
-      if (e.key === '-' && svg) return zoomAt(svg.clientWidth / 2, svg.clientHeight / 2, 0.8);
-      if (e.key === 'PageUp' || e.key === 'PageDown') {
-        e.preventDefault();
-        const i = st.doc.levels.findIndex((l) => l.id === currentLevel(st).id) + (e.key === 'PageUp' ? -1 : 1);
-        const next = st.doc.levels[i];
-        if (next) st.setLevel(next.id);
-        return;
-      }
-      if (key === 'f') return st.requestFit();
-      if (key === 'g') return useStore.setState({ snap: !st.snap });
-      if (TOOL_KEYS[key]) {
-        setPoly([]);
-        setHover(null);
-        st.setTool(TOOL_KEYS[key]);
+        restackStamp(s.selection.id, e.shiftKey ? (up ? 'front' : 'back') : up ? 'forward' : 'backward');
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -316,10 +296,11 @@ export function MapCanvas() {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     return () => {
+      for (const r of removers) r();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [finishPolygon, zoomAt]);
+  }, [finishPolygon]);
 
   // Drop an unfinished polygon when switching tools or levels.
   useEffect(() => {
@@ -380,7 +361,8 @@ export function MapCanvas() {
     // A second finger is a gesture, not a long tap.
     const secondTouch = !!longTap.current;
     cancelLongTap();
-    (document.activeElement as HTMLElement | null)?.blur?.();
+    // The map takes focus, so its keys work. A press draws no focus ring, as on any control.
+    svgRef.current?.focus({ preventScroll: true, focusVisible: false });
     const st = useStore.getState();
     const svg = svgRef.current!;
     const now = performance.now();
@@ -813,6 +795,8 @@ export function MapCanvas() {
       <svg
         ref={svgRef}
         className="map-canvas"
+        tabIndex={0}
+        aria-label={`Map of ${levelLabel(doc, level)}`}
         style={{
           cursor,
           backgroundSize: `${20 * z}px ${20 * z}px`,

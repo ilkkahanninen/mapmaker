@@ -1,15 +1,33 @@
 import { useStore } from '../store/store';
+import { Icon } from './Icon';
 
 /** A button that opens one of the menus drawn by Menus. */
-function MenuBarButton({ menu, label }: { menu: string; label: string }) {
+function MenuButton({ menu, label }: { menu: string; label: string }) {
   return (
-    <button className="menubar-button" type="button" aria-haspopup="menu" aria-controls={menu} aria-expanded="false" popoverTarget={menu}>
-      {label}
+    <button type="button" aria-haspopup="menu" aria-controls={menu} popoverTarget={menu}>
+      {label} <Icon name="chevron-down" />
     </button>
   );
 }
 
-export function TopBar({ onPrint }: { onPrint: () => void }) {
+/** The design system's app header: the app's name, then the File and Edit menus and the shortcuts. */
+export function AppHeader() {
+  return (
+    <header>
+      <a href="./">Mapmaker</a>
+      <div>
+        <MenuButton menu="file-menu" label="File" />
+        <MenuButton menu="edit-menu" label="Edit" />
+        <button type="button" aria-label="Keyboard shortcuts" data-ds-tooltip data-ds-shortcuts-open data-ds-shortcut="Mod+/">
+          <Icon name="keyboard" />
+        </button>
+      </div>
+    </header>
+  );
+}
+
+/** The map pane's header: the map's title, edited in place, and the view's toolbar. */
+export function MapHeader({ onPrint }: { onPrint: () => void }) {
   const title = useStore((s) => s.doc.title);
   const zoom = useStore((s) => s.view.zoom);
   const snap = useStore((s) => s.snap);
@@ -25,49 +43,47 @@ export function TopBar({ onPrint }: { onPrint: () => void }) {
   };
 
   return (
-    <header className="topbar">
-      <div className="brand">Mapmaker</div>
-      <input
-        className="title-input"
-        value={title}
-        aria-label="Map title"
-        onChange={(e) =>
-          st().change(
-            (d) => {
-              d.title = e.target.value;
-            },
-            { key: 'title' },
-          )
-        }
-      />
-      <nav className="menubar" aria-label="Menus">
-        <MenuBarButton menu="file-menu" label="File" />
-        <MenuBarButton menu="edit-menu" label="Edit" />
-      </nav>
-      <div className="group">
-        <button onClick={() => zoomBy(0.8)} title="Zoom out (−)">
-          −
+    <header>
+      <h1 id="map-title">
+        <input
+          aria-label="Map title"
+          value={title}
+          onChange={(e) =>
+            st().change(
+              (d) => {
+                d.title = e.target.value;
+              },
+              { key: 'title' },
+            )
+          }
+        />
+      </h1>
+      <div role="toolbar" aria-label="View" aria-controls="map-panel">
+        <button type="button" aria-label="Zoom out" data-ds-tooltip data-ds-shortcut="-" onClick={() => zoomBy(0.8)}>
+          <Icon name="minus" />
         </button>
-        <span className="zoom">{Math.round(zoom * 100)}%</span>
-        <button onClick={() => zoomBy(1.25)} title="Zoom in (+)">
-          +
+        <span>{Math.round(zoom * 100)}%</span>
+        <button type="button" aria-label="Zoom in" data-ds-tooltip data-ds-shortcut="+" onClick={() => zoomBy(1.25)}>
+          <Icon name="plus" />
         </button>
-        <button onClick={() => st().requestFit()} title="Fit the map in view (F)">
+        <button type="button" data-ds-tooltip="Fit the map in view" data-ds-shortcut="F" onClick={() => st().requestFit()}>
           Fit
         </button>
+        <span role="separator" aria-orientation="vertical"></span>
         <button
-          className={snap ? 'active' : ''}
+          type="button"
           aria-pressed={snap}
+          data-ds-tooltip="Snap to a 10 px grid"
+          data-ds-shortcut="G"
           onClick={() => useStore.setState({ snap: !snap })}
-          title="Snap to a 10 px grid (G)"
         >
           Snap
         </button>
+        <span className="spacer"></span>
+        <button type="button" data-ds-shortcut="Mod+P" onClick={onPrint}>
+          Print…
+        </button>
       </div>
-      <div className="spacer" />
-      <button className="primary" onClick={onPrint}>
-        Print…
-      </button>
     </header>
   );
 }

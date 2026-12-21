@@ -39,7 +39,10 @@ async function clickText(page, selector, text) {
   await page.clickAt(found);
 }
 
-const tab = (text) => (page) => clickText(page, '[role=tab]', text);
+/** An inspector tab, a level's tab and a tool of the rail, by their words. */
+const tab = (text) => (page) => clickText(page, '.inspector [role=tab]', text);
+const level = (text) => (page) => clickText(page, '[aria-label=Levels] [role=tab]', text);
+const tool = (word) => (page) => clickText(page, '[aria-label=Tools] button', word);
 const steps = (...all) => async (page) => {
   for (const step of all) await step(page);
 };
@@ -72,8 +75,15 @@ export default {
     // Until the last region moves: the regions not moved yet, and the old stylesheet that styles them.
     { selector: '.old-ui', reason: 'a region not moved to the design system yet' },
     { check: 'tokens', message: 'old-ui-', reason: 'the old stylesheet, which styles only the regions not moved yet' },
+    {
+      check: 'grid',
+      selector: '#map-pane, #inspector',
+      message: 'not on whole pixels',
+      reason: "below 840 px the inspector goes under the map, and the old inspector's text, on fractions of a pixel, sets the height of both: until the inspector moves",
+    },
   ],
 
+  // Every screen is enforced: the regions not moved yet are set aside by the exceptions above.
   screens: [
     // The Level panel, shown when nothing is selected.
     { name: 'level', path: '/', ready: READY, widths: MOST },
@@ -81,7 +91,7 @@ export default {
     { name: 'level-events', path: '/', ready: READY, widths: ONE, setup: tab('Events') },
     { name: 'level-background', path: '/', ready: READY, widths: ONE, setup: tab('Background') },
     { name: 'level-map', path: '/', ready: READY, widths: ONE, setup: tab('Map') },
-    { name: 'level-2', path: '/', ready: READY, widths: ONE, setup: (page) => clickText(page, '.level-tabs button', 'The Undercroft') },
+    { name: 'level-2', path: '/', ready: READY, widths: ONE, setup: level('The Undercroft') },
 
     // The Room panel, on a room with adversaries, a full description and links.
     { name: 'room', path: '/', ready: READY, widths: MOST, setup: select('room', 'r5') },
@@ -107,15 +117,15 @@ export default {
     { name: 'scribble', path: '/', ready: READY, widths: ONE, setup: select('scribble', 's1') },
 
     // The tools with options of their own.
-    { name: 'tool-pen', path: '/', ready: READY, widths: ONE, setup: (page) => page.press('d') },
-    { name: 'tool-corridor', path: '/', ready: READY, widths: ONE, setup: (page) => page.press('c') },
-    { name: 'tool-objects', path: '/', ready: READY, widths: [820, 1300], setup: (page) => page.press('s') },
+    { name: 'tool-pen', path: '/', ready: READY, widths: ONE, setup: tool('Pen') },
+    { name: 'tool-corridor', path: '/', ready: READY, widths: ONE, setup: tool('Corridor') },
+    { name: 'tool-objects', path: '/', ready: READY, widths: [820, 1300], setup: tool('Objects') },
     {
       name: 'tool-background-empty',
       path: '/',
       ready: READY,
       widths: ONE,
-      setup: steps((page) => clickText(page, '.level-tabs button', 'The Sunken Vault'), (page) => page.press('b')),
+      setup: steps(level('The Sunken Vault'), tool('Image')),
     },
 
     // Menus, the design system's since the first slice.
@@ -131,6 +141,22 @@ export default {
       setup: async (page) => page.contextAt(await onMap(page, 395, 440)),
     },
     { name: 'context-map', path: '/', ready: READY, widths: ONE, full: false, enforced: true, setup: async (page) => page.contextAt(await onMap(page, 1450, 900)) },
+    // A level's menu, from its tab: a right-click, or a long press on touch, which doesn't switch the level.
+    {
+      name: 'context-level',
+      path: '/',
+      ready: READY,
+      widths: [820, 1300],
+      full: false,
+      enforced: true,
+      setup: async (page) =>
+        page.contextAt(
+          await page.eval(`(() => {
+            const r = document.querySelectorAll('[aria-label=Levels] [role=tab]')[1].getBoundingClientRect();
+            return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+          })()`),
+        ),
+    },
 
     // The tip over a room's notice mark: room 11 has no name and no description.
     {
@@ -180,5 +206,5 @@ export default {
 
     // A new, empty map.
     { name: 'empty', path: '/', ready: READY, widths: [820, 1300], setup: (page) => page.eval(store(`.replaceDoc(${JSON.stringify(EMPTY_MAP)}, false)`)) },
-  ],
+  ].map((screen) => ({ ...screen, enforced: true })),
 };
