@@ -75,12 +75,6 @@ export default {
     // Until the last region moves: the regions not moved yet, and the old stylesheet that styles them.
     { selector: '.old-ui', reason: 'a region not moved to the design system yet' },
     { check: 'tokens', message: 'old-ui-', reason: 'the old stylesheet, which styles only the regions not moved yet' },
-    {
-      check: 'grid',
-      selector: '#map-pane, #inspector',
-      message: 'not on whole pixels',
-      reason: "the old number badge, still in the inspector's header, is 36.39 px high: the header, what is under it and, below 840 px where the inspector goes under the map, the map's pane are off whole pixels until the badges move (slice 4)",
-    },
   ],
 
   // Every screen is enforced: the regions not moved yet are set aside by the exceptions above.
@@ -109,21 +103,24 @@ export default {
 
     // The Room panel, on a room with adversaries, a full description and links.
     { name: 'room', path: '/', ready: READY, widths: MOST, setup: select('room', 'r5') },
-    { name: 'room-preview', path: '/', ready: READY, widths: ONE, setup: steps(select('room', 'r5'), (page) => clickText(page, 'button', 'Preview')) },
+    // The description opened for editing: its text box, and the lightning bullet beside it.
+    { name: 'room-edit', path: '/', ready: READY, widths: ONE, setup: steps(select('room', 'r5'), (page) => clickText(page, '#inspector [data-ds-inplace-edit]', 'Edit')) },
     {
       name: 'room-mention',
       path: '/',
       ready: READY,
       widths: ONE,
       setup: steps(select('room', 'r5'), async (page) => {
-        await page.click('#inspector textarea');
-        await page.eval("(() => { const t = document.querySelector('#inspector textarea'); t.setSelectionRange(t.value.length, t.value.length); })()");
+        await clickText(page, '#inspector [data-ds-inplace-edit]', 'Edit');
+        await page.eval("(() => { const t = document.getElementById('room-description'); t.setSelectionRange(t.value.length, t.value.length); })()");
         await page.press('Enter');
         await page.type('- Stairs down to [[s');
       }),
     },
     { name: 'room-adversaries', path: '/', ready: READY, widths: ONE, setup: steps(select('room', 'r5'), tab('Adversaries')) },
     { name: 'room-links', path: '/', ready: READY, widths: ONE, setup: steps(select('room', 'r10'), tab('Links')) },
+    // Add link with no room chosen: the error under the combobox.
+    { name: 'room-links-error', path: '/', ready: READY, widths: ONE, setup: steps(select('room', 'r10'), tab('Links'), (page) => clickText(page, '#inspector-panel button', 'Add link')) },
 
     // The other panels.
     { name: 'corridor', path: '/', ready: READY, widths: ONE, setup: select('corridor', 'c4') },

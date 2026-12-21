@@ -49,6 +49,14 @@ describe('room mentions', () => {
     expect(missingRefs('[[#gone]] [[#a]] [[#x]]', d)).toBe(2);
   });
 
+  it('render as links to the rooms in the editor', () => {
+    const d = doc();
+    expect(refsToMarkdown('See [[#b]].', d, true)).toBe(
+      'See <a class="room-ref" href="#map-pane" data-room="b">2: Great Hall</a>.',
+    );
+    expect(refsToMarkdown('[[#gone]]', d, true)).toBe('<span class="room-ref missing">?</span>');
+  });
+
   it('give a notice for a deleted room', () => {
     const d = doc();
     expect(roomNotices(room('z', 'Z', 'To [[#gone]]'), d)).toEqual(['Mentions a deleted room']);

@@ -28,14 +28,17 @@ export function refsFromDisplay(text: string, doc: MapDoc): string {
 
 const escape = (s: string) => s.replace(/[&<>"'*_`[\]~\\|]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Markdown with mentions turned into spans naming the rooms (rendered, never edited). */
-export function refsToMarkdown(text: string, doc: MapDoc): string {
+/** Markdown with mentions turned into spans naming the rooms (rendered, never edited). With `links`, a
+    mention is a link to the room, as in the editor, where a press on it goes there. */
+export function refsToMarkdown(text: string, doc: MapDoc, links = false): string {
   if (!text.includes('[[')) return text;
   const index = roomIndex(doc);
   const byNumber = new Map([...index.values()].map((i) => [i.number, i.room]));
   const span = (room: Room | undefined) =>
     room
-      ? `<span class="room-ref" data-room="${escape(room.id)}">${escape(roomTitle(doc, room))}</span>`
+      ? links
+        ? `<a class="room-ref" href="#map-pane" data-room="${escape(room.id)}">${escape(roomTitle(doc, room))}</a>`
+        : `<span class="room-ref" data-room="${escape(room.id)}">${escape(roomTitle(doc, room))}</span>`
       : '<span class="room-ref missing">?</span>';
   return text
     .replace(STORED, (_, id: string) => span(index.get(id)?.room))

@@ -12,6 +12,8 @@ describe('bolt bullets', () => {
       `<ul>\n<li class="bolt">${BOLT_SVG}The sea is loud</li>\n<li>Slime</li>\n</ul>`,
     );
     expect(boltBullets('<li><p>⚡️ Loud</p></li>')).toBe(`<li class="bolt">${BOLT_SVG}<p>Loud</p></li>`);
+    // The editor's bullet is its own: the design system's icon.
+    expect(boltBullets('<li>⚡ Loud</li>', '<svg class="icon bullet"></svg>')).toBe('<li class="bolt"><svg class="icon bullet"></svg>Loud</li>');
     expect(boltBullets('<p>⚡ not a list</p>')).toBe('<p>⚡ not a list</p>');
   });
 

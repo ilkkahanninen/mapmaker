@@ -9,8 +9,8 @@ export const BOLT_SVG =
  * In rendered markdown, list items that start with ⚡ get the bolt as their bullet instead
  * of a dot (the ⚡ itself is taken out of the text).
  */
-export function boltBullets(html: string): string {
-  return html.replace(/<li>(\s*<p>)?\s*⚡️?\s*/g, (_, p = '') => `<li class="bolt">${BOLT_SVG}${p}`);
+export function boltBullets(html: string, bullet = BOLT_SVG): string {
+  return html.replace(/<li>(\s*<p>)?\s*⚡️?\s*/g, (_, p = '') => `<li class="bolt">${bullet}${p}`);
 }
 
 /**

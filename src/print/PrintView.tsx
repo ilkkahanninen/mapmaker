@@ -2,7 +2,7 @@ import { MapLayers } from '../canvas/MapLayers';
 import { levelBounds } from '../model/geometry';
 import { firstNumber, roomNumber } from '../model/links';
 import type { Level, MapDoc } from '../model/types';
-import { LinkList } from '../ui/Inspector';
+import { LinkList } from './LinkList';
 import { Markdown } from '../ui/Markdown';
 import { AdversaryBlock } from './AdversaryBlock';
 import { EventTableBlock } from './EventTableBlock';
@@ -59,7 +59,7 @@ function LevelPages({ doc, level, index }: { doc: MapDoc; level: Level; index: n
                 {room.name.trim() && <>: {room.name.trim()}</>}
               </h2>
               {room.description.trim() && <Markdown source={room.description} doc={doc} />}
-              <LinkList doc={doc} room={room} hideEmpty />
+              <LinkList doc={doc} room={room} />
               {room.adversaries.map((adv) => (
                 <AdversaryBlock key={adv.id} adversary={adv} />
               ))}
